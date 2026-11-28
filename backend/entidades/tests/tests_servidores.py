@@ -96,10 +96,12 @@ class ServidorViewTestCase(BaseAuthenticatedUserTestCase):
             [email["email"] for email in servidor["emails"]],
             ["ana.nova@example.com"],
         )
+        self.assertTrue(servidor["emails"][0]["ativo"])
         self.assertEqual(
             [telefone["telefone"] for telefone in servidor["telefones"]],
             ["5551999999999"],
         )
+        self.assertTrue(servidor["telefones"][0]["ativo"])
 
     def test_filter_cpf_imports_contacts_for_existing_person(self):
         self.authentication(self.user_data_adm)
@@ -145,8 +147,20 @@ class ServidorViewTestCase(BaseAuthenticatedUserTestCase):
             [telefone["telefone"] for telefone in servidor["telefones"]],
             ["5551999999998"],
         )
+        self.assertTrue(servidor["emails"][0]["ativo"])
+        self.assertTrue(servidor["telefones"][0]["ativo"])
         self.assertEqual(pessoa.email_set.count(), 1)
         self.assertEqual(pessoa.telefone_set.count(), 1)
+
+        pessoa.email_set.update(ativo=False)
+        pessoa.telefone_set.update(ativo=False)
+        response = self.client.get(
+            self.url,
+            {"cpf": pessoa_sie.cpf, "ativo": "true"},
+        )
+
+        self.assertFalse(response.data["data"][0]["emails"][0]["ativo"])
+        self.assertFalse(response.data["data"][0]["telefones"][0]["ativo"])
 
 
 class SingleServidorViewTestCase(BaseAuthenticatedUserTestCase):

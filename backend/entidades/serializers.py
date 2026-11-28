@@ -157,18 +157,20 @@ class EmailSerializer(serializers.ModelSerializer):
 
 class TelefonePessoaSerializer(serializers.ModelSerializer):
     id_telefone = serializers.IntegerField(required=False)
+    ativo = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Telefone
-        fields = ["id_telefone", "telefone"]
+        fields = ["id_telefone", "telefone", "ativo"]
 
 
 class EmailPessoaSerializer(serializers.ModelSerializer):
     id_email = serializers.IntegerField(required=False)
+    ativo = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Email
-        fields = ["id_email", "email"]
+        fields = ["id_email", "email", "ativo"]
 
 
 class PessoaSerializer(serializers.ModelSerializer):
