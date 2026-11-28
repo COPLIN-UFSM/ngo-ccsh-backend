@@ -89,6 +89,13 @@ Importe os servidores ativos da UFSM com o comando:
 docker compose -f docker-compose.yml exec web python manage.py import_servidores_ativos
 ```
 
+Para verificar se os modelos que não são gerenciados pelo Django estão de acordo com as tabelas e views do banco de 
+dados, verifique com
+
+```bash
+docker compose -f docker-compose.yml exec web python manage.py check_unmanaged_tables
+```
+
 ### Nginx
 
 Configure também o roteamento do nginx no servidor no arquivo `/etc/nginx/sites-available/default` 

@@ -2,14 +2,22 @@ from django.urls import reverse
 from ngo_ccsh.tests.mixins import BaseAuthenticatedUserTestCase
 from rest_framework import status
 
-from entidades.models import Centro, Curso, Discente, Pessoa, PessoaSIE
+from entidades.models import Centro, CentroSIE, Curso, Discente, Pessoa, PessoaSIE
 
 
 class DiscenteViewTestCase(BaseAuthenticatedUserTestCase):
     def setUp(self):
         self.url = reverse("entidades:discentes-list")
 
+        self.centro_sie = CentroSIE.objects.create(
+            id_centro_sie=7001,
+            nome_centro="Curso X",
+            sigla_centro="SIE-CX",
+            cod_estruturado="SIECX",
+        )
         self.centro = Centro.objects.create(
+            id_centro_interno=8001,
+            centro_sie=self.centro_sie,
             nome_centro="Curso X",
             sigla_centro="CoisaBonita12",
             cod_estruturado="TdTEST",
@@ -70,7 +78,15 @@ class DiscenteViewTestCase(BaseAuthenticatedUserTestCase):
 
 class SingleDiscenteViewTestCase(BaseAuthenticatedUserTestCase):
     def setUp(self):
+        self.centro_sie = CentroSIE.objects.create(
+            id_centro_sie=7001,
+            nome_centro="Centro X",
+            sigla_centro="SIE-CX",
+            cod_estruturado="SIECX",
+        )
         self.centro = Centro.objects.create(
+            id_centro_interno=8001,
+            centro_sie=self.centro_sie,
             nome_centro="Centro X",
             sigla_centro="CoisaBonita12",
             cod_estruturado="TdTEST",
@@ -124,6 +140,7 @@ class SingleDiscenteViewTestCase(BaseAuthenticatedUserTestCase):
         self.assertEqual("Leandro", response.data["nome_pessoa"])
         self.assertEqual("05100000000", response.data["cpf"])
         self.assertEqual("Curso A", response.data["nome_curso"])
+        self.assertEqual(self.centro.pk, response.data["id_centro"])
 
     def test_get_nonexistent_discente(self):
         self.authentication(self.user_data_adm)

@@ -2,13 +2,21 @@ from django.urls import reverse
 from ngo_ccsh.tests.mixins import BaseAuthenticatedUserTestCase
 from rest_framework import status
 
-from entidades.models import Centro, Curso
+from entidades.models import Centro, CentroSIE, Curso
 
 
 class CursoViewTestCase(BaseAuthenticatedUserTestCase):
     def setUp(self):
         self.url = reverse("entidades:cursos-list")
+        self.centro_sie = CentroSIE.objects.create(
+            id_centro_sie=7001,
+            nome_centro="Curso X",
+            sigla_centro="SIE-CX",
+            cod_estruturado="SIECX",
+        )
         self.centro = Centro.objects.create(
+            id_centro_interno=8001,
+            centro_sie=self.centro_sie,
             nome_centro="Curso X",
             sigla_centro="CoisaBonita12",
             cod_estruturado="TdTEST",
@@ -35,6 +43,7 @@ class CursoViewTestCase(BaseAuthenticatedUserTestCase):
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["count"], 1)
+        self.assertEqual(response.data["data"][0]["id_centro"], self.centro.pk)
 
     def test_search_cursos_by_name(self):
         self.authentication(self.user_data_adm)
@@ -51,6 +60,7 @@ class CursoViewTestCase(BaseAuthenticatedUserTestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
         self.assertEqual(response.data["count"], 1)
         self.assertEqual(response.data["data"][0]["nome_curso"], "Curso A")
+        self.assertEqual(response.data["data"][0]["id_centro"], self.centro.pk)
 
     def test_create_curso(self):
         self.authentication(self.user_data_adm)
@@ -66,7 +76,15 @@ class CursoViewTestCase(BaseAuthenticatedUserTestCase):
 
 class SingleCursoViewTestCase(BaseAuthenticatedUserTestCase):
     def setUp(self):
+        self.centro_sie = CentroSIE.objects.create(
+            id_centro_sie=7001,
+            nome_centro="Curso X",
+            sigla_centro="SIE-CX",
+            cod_estruturado="SIECX",
+        )
         self.centro = Centro.objects.create(
+            id_centro_interno=8001,
+            centro_sie=self.centro_sie,
             nome_centro="Curso X",
             sigla_centro="CoisaBonita12",
             cod_estruturado="TdTEST",
@@ -110,9 +128,6 @@ class SingleCursoViewTestCase(BaseAuthenticatedUserTestCase):
 
     def test_patch_curso(self):
         self.authentication(self.user_data_adm)
-        self.curso.curso_sie = None
-        self.curso.save()
-
         data = {"nome_curso": "Curso B Editado"}
         response = self.client.patch(self.url, data=data)
         self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)

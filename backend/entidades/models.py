@@ -1,23 +1,12 @@
 """
-Entidades: centros, unidades, pessoas e vínculos.
+Modelos de entidades: centros, unidades, pessoas e vínculos, e-mails, telefones, etc.
 
 Convenção deste módulo
-----------------------
-* Modelos com tabelas ``v_sie_*`` ou ``v_*_sie`` (``CentroSIE``, ``UnidadeSIE``,
-  ``PessoaSIE``, ``EmailSIE``, ``TelefoneSIE``, ``Curso``, ``Cargo``, ``Discente``,
-  ``Servidor``, ...) são *views* do SIE:
-  continuam ``managed = False`` e são somente leitura.
-* Os modelos internos (``Centro``, ``Unidade``, ``Pessoa``, ``Email``, ``Telefone``)
-  também são ``managed = False``: o schema é criado por DDL Db2 versionado, nunca
-  por migrations do Django.
 
-O que mudou em relação à versão anterior
-----------------------------------------
-* ``Unidade`` ganhou ``unidade_pai`` (hierarquia real, via FK) e perdeu
-  ``pode_empenhar`` (quem empenha é sempre o ``Centro``).
-* ``Unidade.__montante_calc__`` / ``montante_custeio`` / ``montante_capital`` saíram:
-  os saldos agora são calculados a partir do razão, em ``despesas.saldos``.
-* Não há mais import de ``despesas`` aqui (evita dependência circular).
+* Qualquer modelo que possua SIE no nome é baseado em uma view no banco de dados.
+* SIE é o nome de outro sistema, externo ao sistema apresentado neste software.
+* Todos os modelos são `managed = False` pois os dados do banco de dados são consumidos
+  por outra aplicação.
 """
 
 from django.core.exceptions import ValidationError
@@ -242,7 +231,8 @@ class Curso(models.Model):
     centro = models.ForeignKey(
         Centro,
         on_delete=models.DO_NOTHING,
-        db_column="id_centro_interno",
+        to_field="centro_sie",
+        db_column="id_centro_sie",
         db_constraint=False,
     )
     nome_curso = models.TextField(

@@ -103,15 +103,6 @@ black .
 ruff check . --fix
 ```
 
-### Testando os modelos
-
-Você pode testar o funcionamento e consistência dos modelos da aplicação com os seguintes comandos:
-
-```bash
-python backend/manage.py validar_exercicio_financeiro --settings=ngo_ccsh.dev_settings
-python backend/manage.py validar_pagamento_bolsas --settings=ngo_ccsh.dev_settings
-```
-
 ## Variáveis de ambiente
 
 Crie uma cópia do arquivo [.env.example](.env.example) com o nome `.env`, e preencha os campos de maneira apropriada.

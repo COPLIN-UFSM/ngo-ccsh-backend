@@ -106,8 +106,8 @@ class UnidadeSerializer(serializers.ModelSerializer):
 
 
 class CursoSerializer(serializers.ModelSerializer):
-    id_centro = serializers.PrimaryKeyRelatedField(
-        queryset=Centro.objects.all(), source="centro"
+    id_centro = serializers.IntegerField(
+        source="centro.id_centro_interno", read_only=True
     )
     nome_centro = serializers.CharField(source="centro.nome_centro", read_only=True)
     sigla_centro = serializers.CharField(source="centro.sigla_centro", read_only=True)
@@ -271,8 +271,8 @@ class DiscenteSerializer(serializers.ModelSerializer):
     rg = serializers.CharField(source="pessoa.rg", read_only=True)
 
     id_curso = serializers.PrimaryKeyRelatedField(source="curso", read_only=True)
-    id_centro = serializers.PrimaryKeyRelatedField(
-        source="curso.centro", read_only=True
+    id_centro = serializers.IntegerField(
+        source="curso.centro.id_centro_interno", read_only=True
     )
     nome_centro = serializers.CharField(
         source="curso.centro.nome_centro", read_only=True
