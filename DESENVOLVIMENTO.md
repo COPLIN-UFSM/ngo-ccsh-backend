@@ -8,7 +8,6 @@ Esse documento explica como configurar o ambiente de desenvolvimento para a apli
 * [Configuração](#configuração)
   * [Rodando a aplicação em ambiente de desenvolvimento](#rodando-a-aplicação-em-ambiente-de-desenvolvimento)
   * [Usando ferramentas de análise de qualidade de código (linters)](#usando-ferramentas-de-análise-de-qualidade-de-código-linters)
-  * [Testando os modelos](#testando-os-modelos)
 * [Variáveis de ambiente](#variáveis-de-ambiente)
 * [Integração contínua](#integração-contínua)
 * [Gerar diagramas do banco de dados](#gerar-diagramas-do-banco-de-dados)
@@ -108,7 +107,7 @@ ruff check . --fix
 Crie uma cópia do arquivo [.env.example](.env.example) com o nome `.env`, e preencha os campos de maneira apropriada.
 
 O `EMAIL_HOST_PASSWORD` deve ser obtido a partir do [painel de controle de segurança do Google](https://myaccount.google.com/u/0/apppasswords), criando uma 
-**senha de App** para o email.
+**senha de aplicativo** para o email.
 
 ## Integração contínua
 

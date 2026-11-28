@@ -101,6 +101,53 @@ class ServidorViewTestCase(BaseAuthenticatedUserTestCase):
             ["5551999999999"],
         )
 
+    def test_filter_cpf_imports_contacts_for_existing_person(self):
+        self.authentication(self.user_data_adm)
+        pessoa_sie = PessoaSIE.objects.create(
+            nome_pessoa="Ana Existente",
+            cpf="99123456788",
+            rg="88123456788",
+        )
+        pessoa = Pessoa.objects.create(
+            nome_pessoa=pessoa_sie.nome_pessoa,
+            cpf=pessoa_sie.cpf,
+            rg=pessoa_sie.rg,
+            pessoa_sie=pessoa_sie,
+        )
+        EmailSIE.objects.create(
+            pessoa_sie=pessoa_sie,
+            email="ana.existente@example.com",
+        )
+        TelefoneSIE.objects.create(
+            pessoa_sie=pessoa_sie,
+            telefone="5551999999998",
+        )
+        Servidor.objects.create(
+            pessoa=pessoa,
+            matricula="200000998",
+            cargo=self.cargo_professor,
+            ativo=True,
+        )
+
+        response = self.client.get(
+            self.url,
+            {"cpf": pessoa_sie.cpf, "ativo": "true"},
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], 1)
+        servidor = response.data["data"][0]
+        self.assertEqual(
+            [email["email"] for email in servidor["emails"]],
+            ["ana.existente@example.com"],
+        )
+        self.assertEqual(
+            [telefone["telefone"] for telefone in servidor["telefones"]],
+            ["5551999999998"],
+        )
+        self.assertEqual(pessoa.email_set.count(), 1)
+        self.assertEqual(pessoa.telefone_set.count(), 1)
+
 
 class SingleServidorViewTestCase(BaseAuthenticatedUserTestCase):
     def setUp(self):

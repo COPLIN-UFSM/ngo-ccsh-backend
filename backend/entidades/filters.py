@@ -7,6 +7,7 @@ from django_filters import (
     NumberFilter,
 )
 
+from entidades.managers import import_sie_contacts
 from entidades.models import Centro, Pessoa, Servidor, Unidade
 
 
@@ -85,6 +86,8 @@ class ServidorFilterSet(FilterSet):
         pessoa = Pessoa._base_manager.filter(cpf=value).first()
         if pessoa is None:
             pessoa = Pessoa.objects.filter(cpf=value).first()
+        elif pessoa.pessoa_sie_id is not None:
+            import_sie_contacts(pessoa, pessoa.pessoa_sie)
         if pessoa is None:
             return queryset.none()
         return queryset.filter(pessoa=pessoa)
