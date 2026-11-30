@@ -904,11 +904,12 @@ def reabrir_exercicio(
 # ---------------------------------------------------------------------------
 
 
+@transaction.atomic
 def gerar_parcelas(vinculo: VinculoBolsa) -> list[ParcelaBolsa]:
     """
-    Cria as parcelas mensais (status PREVISTA) de um vínculo, do mês de início ao mês
-    de fim, inclusive. Meses que já têm parcela são ignorados. O valor é o mensal
-    cheio (sem proporcional de meio de mês).
+    Cria as parcelas mensais de um vínculo, do mês de início ao mês de fim, inclusive,
+    proporcionalizando meses parciais. Meses que já têm parcela são ignorados. Tenta
+    alocar as novas parcelas em ordem cronológica, sem ultrapassar o saldo disponível.
     """
     existentes = set(vinculo.parcelas.values_list("competencia", flat=True))
     competencia = vinculo.inicio.replace(day=1)
@@ -916,12 +917,32 @@ def gerar_parcelas(vinculo: VinculoBolsa) -> list[ParcelaBolsa]:
     criadas = []
     while competencia <= ultimo:
         if competencia not in existentes:
-            criadas.append(
-                ParcelaBolsa.objects.create(
-                    vinculo=vinculo, competencia=competencia, valor=vinculo.valor_mensal
+            proximo_mes = (competencia + dt.timedelta(days=32)).replace(day=1)
+            fim_mes = proximo_mes - dt.timedelta(days=1)
+            inicio_ativo = max(vinculo.inicio, competencia)
+            fim_ativo = min(vinculo.fim, fim_mes)
+            dias_ativos = (fim_ativo - inicio_ativo).days + 1
+            dias_no_mes = (proximo_mes - competencia).days
+            valor = (
+                vinculo.valor_mensal * Decimal(dias_ativos) / Decimal(dias_no_mes)
+            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if valor > ZERO:
+                criadas.append(
+                    ParcelaBolsa.objects.create(
+                        vinculo=vinculo, competencia=competencia, valor=valor
+                    )
                 )
-            )
         competencia = (competencia + dt.timedelta(days=32)).replace(day=1)
+
+    anos_sem_saldo = set()
+    for parcela in criadas:
+        if parcela.ano_fiscal in anos_sem_saldo:
+            continue
+        try:
+            alocar_parcela(parcela)
+        except (SaldoInsuficiente, ExercicioFechado):
+            anos_sem_saldo.add(parcela.ano_fiscal)
+
     return criadas
 
 

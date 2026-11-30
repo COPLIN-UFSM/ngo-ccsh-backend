@@ -45,7 +45,14 @@ class BeneficiarioApiTests(BaseRazao):
             competencia=dt.date(2027, 1, 1)
         )
 
-        services.alocar_parcela(self.parcela_paga, self.empenho_2026)
+        with patch(
+            "despesas.services.timezone.localdate",
+            return_value=dt.date(2026, 11, 1),
+        ):
+            services.editar_alocacao_parcela(
+                self.parcela_paga,
+                empenho_previsto=self.empenho_2026,
+            )
         lista = services.criar_lista(self.centro, dt.date(2026, 11, 1))
         services.incluir_parcelas(lista, [self.parcela_paga])
         services.pagar_lista(lista, self.usuario, "SIAFI-2026-11")
@@ -68,7 +75,7 @@ class BeneficiarioApiTests(BaseRazao):
         row = response.data["data"][0]
         self.assertEqual(row["id_beneficiario"], self.beneficiario.pk)
         self.assertEqual(row["ano_fiscal"], 2026)
-        self.assertEqual(row["reservado"], "0.00")
+        self.assertEqual(row["reservado"], "100.00")
         self.assertEqual(row["pago"], "130.00")
         self.assertEqual(set(row["tipos_beneficio"]), {"bolsa", "despesa"})
         self.assertEqual(
@@ -84,7 +91,7 @@ class BeneficiarioApiTests(BaseRazao):
 
         self.assertEqual(response.status_code, 200, response.data)
         row = response.data["data"][0]
-        self.assertEqual(row["reservado"], "100.00")
+        self.assertEqual(row["reservado"], "3.23")
         self.assertEqual(row["pago"], "0.00")
 
         timeline = self.api.get(
@@ -101,7 +108,7 @@ class BeneficiarioApiTests(BaseRazao):
             if event["id_parcela_bolsa"] == self.parcela_prevista_futura.pk
         )
         self.assertEqual(reservation["status"], ParcelaBolsa.Status.ALOCADA)
-        self.assertEqual(reservation["valor"], "100.00")
+        self.assertEqual(reservation["valor"], "3.23")
         self.assertEqual(reservation["id_transacao"], None)
         self.assertNotIn("empenho_previsto", reservation)
 
@@ -121,7 +128,7 @@ class BeneficiarioApiTests(BaseRazao):
             )
             self.assertEqual(insufficient.status_code, 400, insufficient.data)
             self.parcela_prevista_futura.refresh_from_db()
-            self.assertEqual(self.parcela_prevista_futura.valor, Decimal("100.00"))
+            self.assertEqual(self.parcela_prevista_futura.valor, Decimal("3.23"))
 
             updated = self.api.patch(
                 url,

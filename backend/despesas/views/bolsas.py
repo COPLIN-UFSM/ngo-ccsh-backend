@@ -13,6 +13,7 @@ from despesas.serializers_bolsas import (
     VinculoBolsaSerializer,
 )
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.types import OpenApiTypes
@@ -39,6 +40,11 @@ class VinculoBolsaViewSet(viewsets.ModelViewSet):
     http_method_names = ["get", "post"]
     filter_backends = (DjangoFilterBackend,)
     filterset_class = VinculoBolsaFilterSet
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        vinculo = serializer.save()
+        services.gerar_parcelas(vinculo)
 
     @action(detail=True, methods=["post"], url_path="gerar-parcelas")
     def gerar_parcelas(self, request, pk=None):

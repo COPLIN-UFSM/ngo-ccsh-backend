@@ -188,7 +188,6 @@ class TestFechamento(BaseRazao):
             fim=dt.date(2026, 12, 31),
         )
         services.gerar_parcelas(vinculo)
-        services.alocar_parcela(vinculo.parcelas.get(), self.e1)
         with self.assertRaises(RegraDeNegocio):
             services.fechar_exercicio(
                 self.centro, 2026, self.usuario, self.destinos_corretos()

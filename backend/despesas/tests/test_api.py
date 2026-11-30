@@ -7,7 +7,7 @@ from django.urls import reverse
 from entidades.models import Centro
 from rest_framework.test import APIClient
 
-from despesas import services
+from despesas import saldos, services
 from despesas.models import (
     ListaSIAFI,
     ParcelaBolsa,
@@ -222,12 +222,11 @@ class TransactionApiTests(BaseRazao):
             finalidade=self.bolsa2a,
             valor_mensal=Decimal("100"),
             inicio=dt.date(2026, 1, 1),
-            fim=dt.date(2026, 12, 1),
+            fim=dt.date(2026, 1, 31),
         )
         services.gerar_parcelas(vinculo)
         parcela = vinculo.parcelas.filter(ano_fiscal=2026).first()
         self.assertIsNotNone(parcela)
-        services.alocar_parcela(parcela, empenho_previsto=empenho)
         services.registrar_despesa(
             empenho,
             self.A,
@@ -678,6 +677,15 @@ class TransactionApiTests(BaseRazao):
 
         self.assertEqual(response.status_code, 201, response.data)
         vinculo = VinculoBolsa.objects.get(pk=response.data["id_vinculo_bolsa"])
+        parcelas = list(vinculo.parcelas.order_by("competencia"))
+        self.assertEqual(
+            [parcela.competencia for parcela in parcelas],
+            [dt.date(2026, 7, 1), dt.date(2026, 8, 1)],
+        )
+        self.assertEqual(
+            [parcela.valor for parcela in parcelas],
+            [Decimal("58.06"), Decimal("100.00")],
+        )
         generated = self.api.post(
             reverse(
                 "despesas:vinculos-bolsa-gerar-parcelas",
@@ -686,11 +694,8 @@ class TransactionApiTests(BaseRazao):
             {},
             format="json",
         )
-        self.assertEqual(generated.status_code, 201, generated.data)
-        self.assertEqual(
-            [row["competencia"] for row in generated.data],
-            ["2026-07-01", "2026-08-01"],
-        )
+        self.assertEqual(generated.status_code, 200, generated.data)
+        self.assertEqual(generated.data, [])
         repeated = self.api.post(
             reverse("despesas:vinculos-bolsa-gerar-parcelas", args=[vinculo.pk]),
             {},
@@ -701,7 +706,7 @@ class TransactionApiTests(BaseRazao):
 
         self.creditar(200)
         self.distribuir(self.A, 200)
-        parcela_id = generated.data[0]["id_parcela_bolsa"]
+        parcela_id = parcelas[0].pk
         allocated = self.api.post(
             reverse("despesas:parcelas-bolsa-alocar", args=[parcela_id]),
             {},
@@ -716,6 +721,47 @@ class TransactionApiTests(BaseRazao):
         )
         self.assertEqual(cancelled.status_code, 200, cancelled.data)
         self.assertEqual(cancelled.data["status"], ParcelaBolsa.Status.CANCELADA)
+
+    def test_create_vinculo_prorates_and_auto_allocates_with_available_balance(self):
+        self.creditar(400)
+        self.distribuir(self.A, 400)
+        bolsista = self.bolsista()
+        response = self.api.post(
+            reverse("despesas:vinculos-bolsa-list"),
+            {
+                "id_bolsista": bolsista.pk,
+                "id_unidade": self.A.pk,
+                "id_finalidade": self.bolsa2a.pk,
+                "valor_mensal": "700.00",
+                "inicio": "2026-07-16",
+                "fim": "2026-09-15",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        vinculo = VinculoBolsa.objects.get(pk=response.data["id_vinculo_bolsa"])
+        parcelas = list(vinculo.parcelas.order_by("competencia"))
+        self.assertEqual(
+            [parcela.valor for parcela in parcelas],
+            [Decimal("361.29"), Decimal("700.00"), Decimal("350.00")],
+        )
+        self.assertEqual(
+            [parcela.status for parcela in parcelas],
+            [
+                ParcelaBolsa.Status.ALOCADA,
+                ParcelaBolsa.Status.PREVISTA,
+                ParcelaBolsa.Status.PREVISTA,
+            ],
+        )
+        self.assertEqual(
+            saldos.alocado_unidade(self.A, 2026, self.custeio),
+            Decimal("361.29"),
+        )
+        self.assertEqual(
+            saldos.disponivel_unidade(self.A, 2026, self.custeio),
+            Decimal("38.71"),
+        )
 
     def test_invalid_vinculo_is_rejected_without_database_error(self):
         bolsista = self.bolsista()
