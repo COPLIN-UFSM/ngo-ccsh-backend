@@ -155,11 +155,13 @@ class PessoaViewSet(viewsets.ModelViewSet):
 class DiscenteViewSet(viewsets.ModelViewSet):
     queryset = (
         Discente.objects.all()
-        .select_related("pessoa", "curso")
+        .select_related("pessoa", "pessoa__pessoa_sie", "curso")
         .order_by("pessoa__id_pessoa_interna")
     )
     serializer_class = DiscenteSerializer
     http_method_names = ["get"]
+    search_fields = ["matricula"]
+    filter_backends = (SearchFilter,)
 
 
 class ServidorViewSet(viewsets.ModelViewSet):

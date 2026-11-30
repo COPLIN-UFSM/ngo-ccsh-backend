@@ -7,6 +7,7 @@ from despesas.serializers_bolsas import (
     ListaSIAFIIncluirParcelasSerializer,
     ListaSIAFIPagamentoSerializer,
     ListaSIAFIReadSerializer,
+    ParcelaAlocacaoEdicaoSerializer,
     ParcelaAlocacaoSerializer,
     ParcelaBolsaSerializer,
     VinculoBolsaSerializer,
@@ -61,6 +62,29 @@ class ParcelaBolsaViewSet(viewsets.ReadOnlyModelViewSet):
     def alocar(self, request, pk=None):
         parcela = self.get_object()
         serializer = ParcelaAlocacaoSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        updated = serializer.save(parcela=parcela)
+        return Response(ParcelaBolsaSerializer(updated).data)
+
+    @extend_schema(
+        request=ParcelaAlocacaoEdicaoSerializer,
+        responses={
+            200: ParcelaBolsaSerializer,
+            400: OpenApiTypes.OBJECT,
+        },
+        summary="Editar alocação futura de bolsa",
+        description=(
+            "Altera parcialmente o valor e/ou empenho previsto de uma parcela "
+            "alocada no mês atual ou em competência futura. A parcela não pode "
+            "estar associada a uma Lista SIAFI; remova-a primeiro se a lista estiver "
+            "em rascunho. Aumentos respeitam o saldo disponível da unidade e o "
+            "empenho previsto precisa corresponder ao centro, ano fiscal e natureza."
+        ),
+    )
+    @action(detail=True, methods=["patch"], url_path="editar-alocacao")
+    def editar_alocacao(self, request, pk=None):
+        parcela = self.get_object()
+        serializer = ParcelaAlocacaoEdicaoSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         updated = serializer.save(parcela=parcela)
         return Response(ParcelaBolsaSerializer(updated).data)

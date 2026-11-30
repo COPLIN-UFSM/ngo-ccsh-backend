@@ -2,6 +2,7 @@ from django.core.exceptions import ValidationError
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from entidades.managers import import_sie_contacts
 from entidades.models import (
     Cargo,
     Centro,
@@ -268,6 +269,7 @@ class DiscenteSerializer(serializers.ModelSerializer):
     id_pessoa_interna = serializers.PrimaryKeyRelatedField(
         source="pessoa", read_only=True
     )
+    nome = serializers.CharField(source="pessoa.nome_pessoa", read_only=True)
     nome_pessoa = serializers.CharField(source="pessoa.nome_pessoa", read_only=True)
     cpf = serializers.CharField(source="pessoa.cpf", read_only=True)
     rg = serializers.CharField(source="pessoa.rg", read_only=True)
@@ -299,6 +301,7 @@ class DiscenteSerializer(serializers.ModelSerializer):
         fields = [
             "id_curso_aluno",
             "id_pessoa_interna",
+            "nome",
             "nome_pessoa",
             "cpf",
             "rg",
@@ -315,6 +318,16 @@ class DiscenteSerializer(serializers.ModelSerializer):
             "emails",
             "ativo",
         ]
+
+    def to_representation(self, instance):
+        request = self.context.get("request")
+        if (
+            request is not None
+            and request.query_params.get("search", "").strip()
+            and instance.pessoa.pessoa_sie_id is not None
+        ):
+            import_sie_contacts(instance.pessoa, instance.pessoa.pessoa_sie)
+        return super().to_representation(instance)
 
     @extend_schema_field(TelefonePessoaSerializer(many=True))
     def get_telefones(self, obj):

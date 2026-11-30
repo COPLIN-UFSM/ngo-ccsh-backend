@@ -94,7 +94,10 @@ O software consiste em um sistema de contabilidade de centros universitários.
    centro, ou se não existir, a unidade fica sem pai.
 6. Parcelas de bolsa têm competência mensal e ano fiscal próprios. A alocação (`alocada`) reserva saldo da unidade, mas
    não cria lançamento nem empenha recursos; o empenho e o pagamento são registrados separadamente no razão. Parcelas
-   futuras sem saldo disponível ficam previstas. Cancelar uma parcela alocada libera a reserva.
+   futuras sem saldo disponível ficam previstas. Uma alocação pode ser editada apenas para parcelas alocadas do mês
+   atual ou de competências futuras que ainda não estejam em uma Lista SIAFI; aumentar o valor exige saldo disponível
+   suficiente na unidade e o empenho previsto precisa corresponder ao centro, ano fiscal e natureza da parcela.
+   Cancelar uma parcela alocada libera a reserva.
 7. Uma Lista SIAFI agrupa parcelas da mesma competência. O pagamento confirma a lista e registra os lançamentos de
    despesa; o valor de cada item pode ser dividido entre empenhos da mesma natureza quando um empenho não tem saldo
    suficiente. Uma parcela só pode pertencer a uma lista.
@@ -123,11 +126,14 @@ O software consiste em um sistema de contabilidade de centros universitários.
     `saldo_projetado`, sem um campo chamado `disponivel`.
 11. O ciclo de bolsas está disponível em `/despesas/vinculos-bolsa/`, `/despesas/parcelas-bolsa/` e
     `/despesas/listas-siafi/`. Vínculos são criados e consultados; suas parcelas são geradas idempotentemente por
-    `POST /despesas/vinculos-bolsa/{id}/gerar-parcelas/`. Parcelas são consultadas e alteradas somente pelas ações
-    `POST .../{id}/alocar/` e `POST .../{id}/cancelar/`. Listas são criadas com centro e competência, recebem parcelas
-    alocadas em `POST /despesas/listas-siafi/{id}/itens/`, permitem remover um item enquanto estiverem em rascunho e são
-    confirmadas em `POST /despesas/listas-siafi/{id}/pagar/`, com o número SIAFI e, quando necessário, a divisão do
-    valor entre empenhos.
+    `POST /despesas/vinculos-bolsa/{id}/gerar-parcelas/`. Parcelas são consultadas e alteradas pelas ações
+    `POST .../{id}/alocar/`, `PATCH .../{id}/editar-alocacao/` e `POST .../{id}/cancelar/`. A edição parcial aceita
+    `valor` e/ou `empenho_previsto`; só permite parcelas alocadas do mês atual ou de competências futuras que não
+    estejam associadas a uma Lista SIAFI. O empenho previsto deve ser do mesmo centro, ano fiscal e natureza; aumentos
+    do valor exigem saldo disponível suficiente na unidade e o exercício precisa estar aberto. Listas são criadas com
+    centro e competência, recebem parcelas alocadas em `POST /despesas/listas-siafi/{id}/parcelas/`, permitem remover
+    um item enquanto estiverem em rascunho e são confirmadas em `POST /despesas/listas-siafi/{id}/pagar/`, com o
+    número SIAFI e, quando necessário, a divisão do valor entre empenhos.
 12. O exercício é consultado em `GET /despesas/exercicios/pendencias/?centro={id}&ano_fiscal={ano}`. O resultado informa
     saldos de empenhos, unidades e totais por natureza, parcelas ainda alocadas e o estado do exercício. O fechamento é
     solicitado em `POST /despesas/exercicios/fechar/`, com centro, ano fiscal e destinos dos saldos; a reabertura é
@@ -137,6 +143,21 @@ O software consiste em um sistema de contabilidade de centros universitários.
     natureza. Para consultar o histórico de uma unidade, use `GET /despesas/unidades/?id_unidade_interna={id}`; também é
     possível informar ambos os parâmetros. Pelo menos um deles é obrigatório para evitar uma consulta sem limite de ano
     ou unidade.
+
+14. O resumo e a linha do tempo de beneficiários são somente leitura e combinam as fontes existentes em
+    `GET /despesas/beneficiarios/?ano_fiscal={ano}&centro={id}` e
+    `GET /despesas/beneficiarios/{id_pessoa_interna}/timeline/?ano_fiscal={ano}&centro={id}`. O ano fiscal é obrigatório
+    e o centro é opcional. O resumo retorna uma linha por beneficiário e ano fiscal, com finalidades, tipos e centros
+    associados; erros de validação de consulta retornam HTTP 400. O total `reservado` considera somente parcelas de
+    bolsa com status `alocada`; `pago` considera
+    parcelas `paga` e despesas não estimadas registradas com beneficiário. Parcelas `prevista` e vínculos de bolsa
+    aparecem na linha do tempo, mas não são somados a esses totais. Despesas ainda estimadas também aparecem na linha
+    do tempo, mas não são consideradas pagas. Uma parcela paga aponta para sua Lista SIAFI e transação de pagamento;
+    os empenhos efetivos continuam sendo consultados nos lançamentos dessa transação. `empenho_previsto` não é um
+    montante reservado nem prova de empenho efetivo. Despesas de viagem e demais benefícios não relacionados a bolsa
+    continuam em suas transações normais e não são incluídos em Listas SIAFI. A consulta não cria reservas,
+    pagamentos ou empenhos. Como os lançamentos do pagamento SIAFI não guardam uma relação direta com cada parcela,
+    a linha do tempo aponta para os detalhes da transação da lista e não inventa uma divisão de empenhos por parcela.
 
 ## Entidades
 

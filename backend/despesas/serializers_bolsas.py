@@ -106,6 +106,34 @@ class ParcelaAlocacaoSerializer(serializers.Serializer):
             raise serializers.ValidationError(detail) from exc
 
 
+class ParcelaAlocacaoEdicaoSerializer(serializers.Serializer):
+    valor = serializers.DecimalField(max_digits=15, decimal_places=2, required=False)
+    empenho_previsto = serializers.PrimaryKeyRelatedField(
+        queryset=Empenho.objects.all(), required=False, allow_null=True
+    )
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError(
+                "Informe ao menos um campo para editar a alocação."
+            )
+        return attrs
+
+    def save(self, *, parcela):
+        try:
+            return services.editar_alocacao_parcela(
+                parcela,
+                **self.validated_data,
+            )
+        except (DjangoValidationError, services.RegraDeNegocio) as exc:
+            detail = (
+                services.detalhe_validacao(exc)
+                if isinstance(exc, DjangoValidationError)
+                else str(exc)
+            )
+            raise serializers.ValidationError(detail) from exc
+
+
 class ParcelaListaSIAFISerializer(serializers.ModelSerializer):
     bolsista = serializers.CharField(
         source="vinculo.bolsista.nome_pessoa", read_only=True

@@ -2,7 +2,18 @@ from django.urls import reverse
 from ngo_ccsh.tests.mixins import BaseAuthenticatedUserTestCase
 from rest_framework import status
 
-from entidades.models import Centro, CentroSIE, Curso, Discente, Pessoa, PessoaSIE
+from entidades.models import (
+    Centro,
+    CentroSIE,
+    Curso,
+    Discente,
+    Email,
+    EmailSIE,
+    Pessoa,
+    PessoaSIE,
+    Telefone,
+    TelefoneSIE,
+)
 
 
 class DiscenteViewTestCase(BaseAuthenticatedUserTestCase):
@@ -64,6 +75,45 @@ class DiscenteViewTestCase(BaseAuthenticatedUserTestCase):
 
         self.assertEqual("202311173", item["matricula"])
         self.assertEqual("Leandro", item["nome_pessoa"])
+
+    def test_search_discentes_by_matricula(self):
+        self.authentication(self.user_data_adm)
+        EmailSIE.objects.create(
+            pessoa_sie=self.pessoaSIE,
+            email="leandro@example.com",
+        )
+        TelefoneSIE.objects.create(
+            pessoa_sie=self.pessoaSIE,
+            telefone="5551999999999",
+        )
+        response = self.client.get(self.url, {"search": "202311"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], 1)
+        item = response.data["data"][0]
+        self.assertEqual(item["matricula"], "202311173")
+        self.assertEqual(item["nome_pessoa"], "Leandro")
+        self.assertEqual(item["nome"], "Leandro")
+        self.assertEqual(
+            [email["email"] for email in item["emails"]],
+            ["leandro@example.com"],
+        )
+        self.assertTrue(item["emails"][0]["ativo"])
+        self.assertEqual(
+            [telefone["telefone"] for telefone in item["telefones"]],
+            ["5551999999999"],
+        )
+        self.assertTrue(item["telefones"][0]["ativo"])
+        self.assertTrue(Email.objects.filter(email="leandro@example.com").exists())
+        self.assertTrue(Telefone.objects.filter(telefone="5551999999999").exists())
+
+    def test_search_discentes_without_match(self):
+        self.authentication(self.user_data_adm)
+        response = self.client.get(self.url, {"search": "999999"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], 0)
+        self.assertEqual(response.data["data"], [])
 
     def test_create_discente(self):
         self.authentication(self.user_data_adm)

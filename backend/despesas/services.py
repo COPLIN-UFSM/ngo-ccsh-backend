@@ -22,6 +22,7 @@ from typing import Iterable, Sequence
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 from entidades.models import Centro, Pessoa, Unidade
 
 from . import saldos
@@ -924,6 +925,23 @@ def gerar_parcelas(vinculo: VinculoBolsa) -> list[ParcelaBolsa]:
     return criadas
 
 
+def _validar_empenho_previsto(
+    parcela: ParcelaBolsa, empenho_previsto: Empenho | None
+) -> None:
+    if empenho_previsto is None:
+        return
+    unidade = parcela.vinculo.unidade
+    natureza = parcela.vinculo.finalidade.natureza
+    if (
+        empenho_previsto.centro_id != unidade.centro_id
+        or empenho_previsto.ano_fiscal != parcela.ano_fiscal
+        or empenho_previsto.natureza_id != natureza.pk
+    ):
+        raise ValidationError(
+            "O empenho previsto precisa ser do mesmo centro, ano fiscal e natureza."
+        )
+
+
 @transaction.atomic
 def alocar_parcela(
     parcela: ParcelaBolsa, empenho_previsto: Empenho | None = None
@@ -944,15 +962,7 @@ def alocar_parcela(
         raise RegraDeNegocio(f"A parcela está {parcela.get_status_display().lower()}.")
     _exigir_exercicio_aberto(unidade.centro_id, parcela.ano_fiscal)
 
-    if empenho_previsto is not None:
-        if (
-            empenho_previsto.centro_id != unidade.centro_id
-            or empenho_previsto.ano_fiscal != parcela.ano_fiscal
-            or empenho_previsto.natureza_id != natureza.pk
-        ):
-            raise ValidationError(
-                "O empenho previsto precisa ser do mesmo centro, ano fiscal e natureza."
-            )
+    _validar_empenho_previsto(parcela, empenho_previsto)
 
     disponivel = saldos.disponivel_unidade(unidade, parcela.ano_fiscal, natureza)
     if disponivel < parcela.valor:
@@ -964,6 +974,62 @@ def alocar_parcela(
     parcela.status = ParcelaBolsa.Status.ALOCADA
     parcela.empenho_previsto = empenho_previsto
     parcela.save()
+    return parcela
+
+
+@transaction.atomic
+def editar_alocacao_parcela(
+    parcela: ParcelaBolsa,
+    *,
+    valor=None,
+    empenho_previsto=_MANTER,
+) -> ParcelaBolsa:
+    """Edita valor/empenho previsto de uma parcela alocada no mês atual ou futuro."""
+    centro_id = parcela.vinculo.unidade.centro_id
+    _travar_centros([centro_id])
+    parcela = ParcelaBolsa.objects.select_for_update().get(pk=parcela.pk)
+    vinculo = parcela.vinculo
+    unidade = vinculo.unidade
+    natureza = vinculo.finalidade.natureza
+
+    if parcela.status != ParcelaBolsa.Status.ALOCADA:
+        raise RegraDeNegocio("Somente parcelas alocadas podem ter a alocação editada.")
+    if parcela.competencia < timezone.localdate().replace(day=1):
+        raise RegraDeNegocio(
+            "Somente parcelas do mês atual ou de competências futuras podem ser editadas."
+        )
+    if parcela.lista_id is not None:
+        raise RegraDeNegocio(
+            "Remova a parcela da Lista SIAFI em rascunho antes de editar a alocação."
+        )
+    _exigir_exercicio_aberto(unidade.centro_id, parcela.ano_fiscal)
+
+    novo_valor = parcela.valor if valor is None else _positivo(valor, "valor")
+    novo_empenho = (
+        parcela.empenho_previsto if empenho_previsto is _MANTER else empenho_previsto
+    )
+    _validar_empenho_previsto(parcela, novo_empenho)
+
+    aumento = novo_valor - parcela.valor
+    if aumento > ZERO:
+        disponivel = saldos.disponivel_unidade(unidade, parcela.ano_fiscal, natureza)
+        if disponivel < aumento:
+            raise SaldoInsuficiente(
+                f"A unidade '{unidade}' tem {disponivel} disponível em "
+                f"{parcela.ano_fiscal} ({natureza}) e a alocação precisa de mais "
+                f"{aumento}."
+            )
+
+    campos_alterados = []
+    if parcela.valor != novo_valor:
+        parcela.valor = novo_valor
+        campos_alterados.append("valor")
+    novo_empenho_id = novo_empenho.pk if novo_empenho is not None else None
+    if parcela.empenho_previsto_id != novo_empenho_id:
+        parcela.empenho_previsto = novo_empenho
+        campos_alterados.append("empenho_previsto")
+    if campos_alterados:
+        parcela.save(update_fields=campos_alterados)
     return parcela
 
 
