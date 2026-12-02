@@ -38,6 +38,98 @@ class ConversaoTests(BaseRazao):
             unidade=unidade,
         )
 
+    def saldos_api(self):
+        response = self.api.get(
+            reverse("despesas:centros-list"),
+            {"ano_fiscal": 2026, "id_centro_interno": self.centro.pk},
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        return {
+            item["id_natureza"]: item for item in response.data["data"][0]["saldos"]
+        }
+
+    def test_saldo_disponivel_para_distribuir_apos_conversao_centro(self):
+        self.creditar(9000, natureza=self.capital)
+        self.creditar(1000, natureza=self.capital)
+        conversao = self.converter(5000, origem=self.capital, destino=self.custeio)
+        valores = self.saldos_api()
+        self.assertEqual(
+            valores[self.capital.pk]["nao_distribuido_unidades"], "5000.00"
+        )
+        self.assertEqual(
+            valores[self.custeio.pk]["nao_distribuido_unidades"], "6000.00"
+        )
+
+        payload = {
+            "operacao": "distribuicao",
+            "id_centro": self.centro.pk,
+            "ano_fiscal": 2026,
+            "id_natureza": self.capital.pk,
+            "id_unidade": self.A.pk,
+            "montante": "5000.01",
+        }
+        url = reverse("despesas:transacoes-list")
+        self.assertEqual(self.api.post(url, payload, format="json").status_code, 400)
+        payload["montante"] = "5000.00"
+        self.assertEqual(self.api.post(url, payload, format="json").status_code, 201)
+        self.assertEqual(
+            self.saldos_api()[self.capital.pk]["nao_distribuido_unidades"], "0.00"
+        )
+        self.assertEqual(conversao.lancamentos.count(), 2)
+
+    def test_saldo_nao_distribuido_apos_conversao_unidade_e_correcao(self):
+        self.distribuir(self.A, 600)
+        conversao = self.converter(200, unidade=self.A)
+        valores = self.saldos_api()
+        self.assertEqual(valores[self.custeio.pk]["nao_distribuido_unidades"], "400.00")
+        self.assertEqual(valores[self.capital.pk]["nao_distribuido_unidades"], "0.00")
+        self.assertEqual(valores[self.custeio.pk]["distribuido_unidades"], "600.00")
+        self.assertEqual(valores[self.capital.pk]["distribuido_unidades"], "0.00")
+
+        linhas = services.linhas_vigentes(conversao)
+        corrigida = services.corrigir_transacao(
+            conversao,
+            self.usuario,
+            justificativa="Ajuste",
+            linhas=[
+                linhas[0].com(montante=D("-100")),
+                linhas[1].com(montante=D("100")),
+            ],
+        )
+        valores = self.saldos_api()
+        self.assertEqual(valores[self.custeio.pk]["nao_distribuido_unidades"], "400.00")
+        self.assertEqual(valores[self.capital.pk]["nao_distribuido_unidades"], "0.00")
+        services.corrigir_transacao(
+            corrigida, self.usuario, justificativa="Cancelamento", linhas=[]
+        )
+        valores = self.saldos_api()
+        self.assertEqual(valores[self.custeio.pk]["nao_distribuido_unidades"], "400.00")
+        self.assertEqual(valores[self.capital.pk]["nao_distribuido_unidades"], "0.00")
+
+    def test_saldo_nao_distribuido_apos_correcao_de_conversao_centro(self):
+        conversao = self.converter(200)
+        linhas = services.linhas_vigentes(conversao)
+        corrigida = services.corrigir_transacao(
+            conversao,
+            self.usuario,
+            justificativa="Ajuste",
+            linhas=[
+                linhas[0].com(montante=D("-100")),
+                linhas[1].com(montante=D("100")),
+            ],
+        )
+        valores = self.saldos_api()
+        self.assertEqual(valores[self.custeio.pk]["nao_distribuido_unidades"], "900.00")
+        self.assertEqual(valores[self.capital.pk]["nao_distribuido_unidades"], "100.00")
+        services.corrigir_transacao(
+            corrigida, self.usuario, justificativa="Cancelamento", linhas=[]
+        )
+        valores = self.saldos_api()
+        self.assertEqual(
+            valores[self.custeio.pk]["nao_distribuido_unidades"], "1000.00"
+        )
+        self.assertEqual(valores[self.capital.pk]["nao_distribuido_unidades"], "0.00")
+
     def test_centro_respeita_os_dois_limites_sem_soma_los(self):
         empenho = self.novo_empenho("001", self.bolsa2a)
         services.reforcar_empenho(empenho, 600, self.usuario)

@@ -123,6 +123,8 @@ class TransactionApiTests(BaseRazao):
         self.assertEqual(center_balance["orcamento"], "1000.00")
         self.assertEqual(center_balance["gasto"], "200.00")
         self.assertEqual(center_balance["saldo"], "800.00")
+        self.assertEqual(center_balance["distribuido_unidades"], "1000.00")
+        self.assertEqual(center_balance["nao_distribuido_unidades"], "0.00")
 
         units = self.api.get(reverse("despesas:unidades-list"), {"ano_fiscal": 2026})
         self.assertEqual(units.status_code, 200, units.data)
@@ -192,12 +194,7 @@ class TransactionApiTests(BaseRazao):
         self.assertEqual(custeio["saldo"], "230.00")
         self.assertEqual(custeio["saldo_projetado"], "130.00")
         self.assertEqual(custeio["distribuido_unidades"], "100.00")
-        self.assertEqual(custeio["nao_distribuido_unidades"], "200.00")
-        self.assertEqual(
-            Decimal(custeio["distribuido_unidades"])
-            + Decimal(custeio["nao_distribuido_unidades"]),
-            Decimal(custeio["orcamento"]),
-        )
+        self.assertEqual(custeio["nao_distribuido_unidades"], "180.00")
         self.assertNotIn("livre", custeio)
         self.assertNotIn("distribuido", custeio)
         self.assertNotIn("nao_distribuido", custeio)
@@ -210,6 +207,58 @@ class TransactionApiTests(BaseRazao):
         self.assertEqual(capital["saldo_projetado"], "20.00")
         self.assertEqual(capital["distribuido_unidades"], "0.00")
         self.assertEqual(capital["nao_distribuido_unidades"], "20.00")
+
+    def test_saldo_nao_distribuido_considera_despesa_propria_e_estorno(self):
+        self.creditar(1000)
+        self.distribuir(self.A, 300)
+        empenho = self.novo_empenho("001", self.bolsa2a)
+        services.reforcar_empenho(empenho, 500, self.usuario)
+        despesa = services.registrar_despesa(
+            empenho, None, self.bolsa2a, 200, self.usuario
+        )
+
+        def verificar_ao_distribuir(esperado):
+            response = self.api.get(
+                reverse("despesas:centros-list"), {"ano_fiscal": 2026}
+            )
+            self.assertEqual(response.status_code, 200, response.data)
+            natureza = next(
+                item
+                for item in response.data["data"][0]["saldos"]
+                if item["id_natureza"] == self.custeio.pk
+            )
+            self.assertEqual(natureza["distribuido_unidades"], "300.00")
+            self.assertEqual(natureza["nao_distribuido_unidades"], esperado)
+            self.assertEqual(
+                Decimal(esperado),
+                saldos.nao_distribuido_centro(self.centro, 2026, self.custeio),
+            )
+
+        verificar_ao_distribuir("500.00")
+        services.corrigir_transacao(
+            despesa, self.usuario, justificativa="Cancelamento", linhas=[]
+        )
+        verificar_ao_distribuir("700.00")
+
+    def test_saldo_nao_distribuido_considera_correcao_da_distribuicao(self):
+        self.creditar(1000)
+        distribuicao = self.distribuir(self.A, 300)
+        linha = services.linhas_vigentes(distribuicao)[0]
+        services.corrigir_transacao(
+            distribuicao,
+            self.usuario,
+            justificativa="Ajuste",
+            linhas=[linha.com(montante=Decimal("200"))],
+        )
+        response = self.api.get(reverse("despesas:centros-list"), {"ano_fiscal": 2026})
+        self.assertEqual(response.status_code, 200, response.data)
+        natureza = next(
+            item
+            for item in response.data["data"][0]["saldos"]
+            if item["id_natureza"] == self.custeio.pk
+        )
+        self.assertEqual(natureza["distribuido_unidades"], "200.00")
+        self.assertEqual(natureza["nao_distribuido_unidades"], "800.00")
 
     def test_unit_projected_balance_subtracts_allocations_not_shared_empenho(self):
         self.creditar(1000)
@@ -362,6 +411,7 @@ class TransactionApiTests(BaseRazao):
         self.assertEqual(outgoing["orcamento"], "100.00")
         self.assertEqual(outgoing["gasto"], "100.00")
         self.assertEqual(outgoing["saldo"], "0.00")
+        self.assertEqual(outgoing["nao_distribuido_unidades"], "0.00")
 
         centers = self.api.get(reverse("despesas:centros-list"), {"ano_fiscal": 2027})
         self.assertEqual(centers.status_code, 200, centers.data)
@@ -376,6 +426,7 @@ class TransactionApiTests(BaseRazao):
         self.assertEqual(incoming["orcamento"], "100.00")
         self.assertEqual(incoming["gasto"], "0.00")
         self.assertEqual(incoming["saldo"], "100.00")
+        self.assertEqual(incoming["nao_distribuido_unidades"], "100.00")
 
     def test_balance_endpoints_require_fiscal_year(self):
         response = self.api.get(reverse("despesas:unidades-list"))

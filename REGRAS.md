@@ -124,6 +124,10 @@ O software consiste em um sistema de contabilidade de centros universitários.
     somente transferências entre unidades. `disponivel` continua sendo o cálculo
     interno usado nas reservas de bolsas; o endpoint expõe esse valor como
     `saldo_projetado`, sem um campo chamado `disponivel`.
+    No resumo do centro, `nao_distribuido_unidades` é o saldo atual do centro menos a soma dos saldos atuais das
+    unidades, por natureza e ano fiscal; é o valor disponível para novas distribuições. O campo
+    `distribuido_unidades` continua representando o total líquido das operações de distribuição, e não o saldo
+    atual das unidades. Portanto, esses dois campos não precisam somar o orçamento.
 11. O ciclo de bolsas está disponível em `/despesas/vinculos-bolsa/`, `/despesas/parcelas-bolsa/` e
     `/despesas/listas-siafi/`. Vínculos são criados e consultados; suas parcelas são geradas idempotentemente por
     `POST /despesas/vinculos-bolsa/{id}/gerar-parcelas/`. Parcelas são consultadas e alteradas pelas ações

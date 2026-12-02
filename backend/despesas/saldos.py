@@ -390,6 +390,8 @@ def saldos_centros(centro_ids, ano_fiscal, natureza_ids):
                 )
             ),
             empenhado=_soma_condicional(Q(empenho__isnull=False)),
+            total=_soma_condicional(Q(tipo_movimento__altera_total=True)),
+            saldo_unidades=_soma_condicional(Q(unidade__isnull=False)),
             distribuido_unidades=_soma_condicional(
                 vigentes
                 & Q(
@@ -410,6 +412,8 @@ def saldos_centros(centro_ids, ano_fiscal, natureza_ids):
                 + (linha["transporte_saida"] or ZERO)
             ),
             "empenhado": linha["empenhado"] or ZERO,
+            "nao_distribuido_unidades": (linha["total"] or ZERO)
+            - (linha["saldo_unidades"] or ZERO),
             "distribuido_unidades": linha["distribuido_unidades"] or ZERO,
         }
     return resultado

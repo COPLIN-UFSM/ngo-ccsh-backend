@@ -149,7 +149,9 @@ def _saldos_centro(centro: Centro, naturezas, saldos_calculados):
                 "saldo": _valor(orcamento - gasto),
                 "saldo_projetado": _valor(orcamento - gasto - empenhado),
                 "distribuido_unidades": _valor(distribuido),
-                "nao_distribuido_unidades": _valor(orcamento - distribuido),
+                "nao_distribuido_unidades": _valor(
+                    valores.get("nao_distribuido_unidades", ZERO)
+                ),
             }
         )
     return resultado
