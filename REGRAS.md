@@ -112,8 +112,8 @@ O software consiste em um sistema de contabilidade de centros universitários.
    finalidades migradas recebem `permite_transporte=False`; qualquer exceção precisa ser definida explicitamente.
 10. A API atual exige autenticação e oferece cadastros de naturezas, grupos, finalidades, tipos de documento e empenhos;
     criação e consulta de transações; consulta de tipos de movimento; e consulta dos documentos e lançamentos de uma
-    transação. As operações de transação são crédito, transferência, reforço, distribuição, despesa, débito
-    administrativo e conversão de natureza. A correção é registrada em
+    transação. As operações de transação incluem crédito, transferência, reforço, distribuição, despesa, anulação
+    e conversão de natureza. A correção é registrada em
     `POST /despesas/transacoes/{id}/corrigir/`; não há edição ou exclusão de lançamentos.
     Os saldos por natureza e ano fiscal são consultados em
     `GET /despesas/centros/?ano_fiscal={ano}` e `GET /despesas/unidades/?ano_fiscal={ano}`.
@@ -159,10 +159,23 @@ O software consiste em um sistema de contabilidade de centros universitários.
     pagamentos ou empenhos. Como os lançamentos do pagamento SIAFI não guardam uma relação direta com cada parcela,
     a linha do tempo aponta para os detalhes da transação da lista e não inventa uma divisão de empenhos por parcela.
 
+15. A conversão entre naturezas usa `POST /despesas/centros/converter/` para recursos próprios do centro e
+    `POST /despesas/unidades/converter/` para recursos de uma unidade. Ambos exigem `ano_fiscal`,
+    `id_natureza_origem`, `id_natureza_destino` e `montante` positivo, além de `id_centro` ou `id_unidade`,
+    respectivamente; `data` e `justificativa` são opcionais. As naturezas devem ser diferentes e o exercício
+    deve estar aberto. Cada chamada retorna HTTP 201 com a transação e seus dois lançamentos de conversão, ou HTTP
+    400 em caso de dados inválidos ou saldo insuficiente.
+    No centro, o valor não pode exceder o menor entre o recurso não empenhado e o não distribuído. Na unidade,
+    não pode exceder o menor entre seu saldo projetado (descontadas as parcelas de bolsa alocadas) e o recurso
+    não empenhado do centro. Uma conversão de unidade altera os saldos da unidade e do centro, sem movimentar
+    empenhos. As chamadas são independentes: uma falha não desfaz conversões anteriores. A antiga conversão
+    entre empenhos em `POST /despesas/transacoes/` não é aceita; conversões são corrigidas por estorno e novos
+    lançamentos, preservando o histórico.
+
 ## Entidades
 
 1. Apenas servidores, alunos e professores que já existem no SIE podem ser bolsistas;
 
 ## Usuários
 
-1. Apenas servidores com vínculo ativo podem ser usuários do sistema;
+1. Apenas servidores com vínculo ativo podem ser usuários do sistema.

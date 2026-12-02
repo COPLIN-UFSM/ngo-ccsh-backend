@@ -120,17 +120,23 @@ class TestFluxoBasico(BaseRazao):
         self.assertEqual(saldos.saldo_unidade(self.A, 2026, self.custeio), D("100"))
 
     def test_conversao_de_natureza(self):
-        e_cap = self.novo_empenho("003", self.obra)
-        services.converter_natureza(self.e1, e_cap, 200, self.usuario, unidade=self.A)
-        self.assertEqual(self.e1.saldo, D("400"))
-        self.assertEqual(e_cap.saldo, D("200"))
+        services.converter_natureza(
+            self.centro,
+            2026,
+            self.custeio,
+            self.capital,
+            200,
+            self.usuario,
+            unidade=self.A,
+        )
+        self.assertEqual(self.e1.saldo, D("600"))
         self.assertEqual(saldos.total_centro(self.centro, 2026, self.custeio), D("800"))
         self.assertEqual(saldos.total_centro(self.centro, 2026, self.capital), D("200"))
         self.assertEqual(saldos.saldo_unidade(self.A, 2026, self.custeio), D("200"))
         self.assertEqual(saldos.saldo_unidade(self.A, 2026, self.capital), D("200"))
         with self.assertRaises(ValidationError):  # mesma natureza
             services.converter_natureza(
-                self.e1, self.novo_empenho("004", self.bolsa2a), 10, self.usuario
+                self.centro, 2026, self.custeio, self.custeio, 10, self.usuario
             )
 
 

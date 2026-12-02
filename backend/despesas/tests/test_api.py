@@ -166,10 +166,11 @@ class TransactionApiTests(BaseRazao):
             50,
             self.usuario,
         )
-        empenho_capital = self.novo_empenho("002", self.obra)
         services.converter_natureza(
-            empenho_custeio,
-            empenho_capital,
+            self.centro,
+            2026,
+            self.custeio,
+            self.capital,
             20,
             self.usuario,
         )
@@ -187,9 +188,9 @@ class TransactionApiTests(BaseRazao):
         custeio = by_natureza[self.custeio.pk]
         self.assertEqual(custeio["orcamento"], "300.00")
         self.assertEqual(custeio["gasto"], "70.00")
-        self.assertEqual(custeio["empenhado"], "80.00")
+        self.assertEqual(custeio["empenhado"], "100.00")
         self.assertEqual(custeio["saldo"], "230.00")
-        self.assertEqual(custeio["saldo_projetado"], "150.00")
+        self.assertEqual(custeio["saldo_projetado"], "130.00")
         self.assertEqual(custeio["distribuido_unidades"], "100.00")
         self.assertEqual(custeio["nao_distribuido_unidades"], "200.00")
         self.assertEqual(
@@ -204,9 +205,9 @@ class TransactionApiTests(BaseRazao):
         capital = by_natureza[self.capital.pk]
         self.assertEqual(capital["orcamento"], "20.00")
         self.assertEqual(capital["gasto"], "0.00")
-        self.assertEqual(capital["empenhado"], "20.00")
+        self.assertEqual(capital["empenhado"], "0.00")
         self.assertEqual(capital["saldo"], "20.00")
-        self.assertEqual(capital["saldo_projetado"], "0.00")
+        self.assertEqual(capital["saldo_projetado"], "20.00")
         self.assertEqual(capital["distribuido_unidades"], "0.00")
         self.assertEqual(capital["nao_distribuido_unidades"], "20.00")
 

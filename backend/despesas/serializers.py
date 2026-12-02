@@ -1,3 +1,6 @@
+from collections.abc import Mapping
+from decimal import Decimal
+
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from drf_spectacular.types import OpenApiTypes
@@ -372,6 +375,68 @@ class DocumentoInputSerializer(serializers.Serializer):
     valor = serializers.CharField(max_length=256, trim_whitespace=True)
 
 
+class ConversaoSerializer(serializers.Serializer):
+    ano_fiscal = serializers.IntegerField(min_value=1, max_value=32767)
+    id_natureza_origem = serializers.PrimaryKeyRelatedField(
+        queryset=Natureza.objects.all(), source="natureza_origem"
+    )
+    id_natureza_destino = serializers.PrimaryKeyRelatedField(
+        queryset=Natureza.objects.all(), source="natureza_destino"
+    )
+    montante = serializers.DecimalField(
+        max_digits=15, decimal_places=2, min_value=Decimal("0.01")
+    )
+    data = serializers.DateField(required=False)
+    justificativa = serializers.CharField(required=False, allow_blank=True)
+
+    def to_internal_value(self, data):
+        if not isinstance(data, Mapping):
+            return super().to_internal_value(data)
+        unknown = set(data) - set(self.fields)
+        if unknown:
+            raise serializers.ValidationError(
+                {field: "Campo não permitido." for field in sorted(unknown)}
+            )
+        return super().to_internal_value(data)
+
+    def validate(self, attrs):
+        if attrs["natureza_origem"] == attrs["natureza_destino"]:
+            raise serializers.ValidationError(
+                {"id_natureza_destino": "As naturezas devem ser diferentes."}
+            )
+        return attrs
+
+    def create(self, validated_data):
+        unidade = validated_data.pop("unidade", None)
+        centro = unidade.centro if unidade else validated_data.pop("centro")
+        try:
+            return services.converter_natureza(
+                centro,
+                unidade=unidade,
+                usuario=self.context["request"].user,
+                **validated_data,
+            )
+        except (DjangoValidationError, services.RegraDeNegocio) as exc:
+            detail = (
+                services.detalhe_validacao(exc)
+                if isinstance(exc, DjangoValidationError)
+                else str(exc)
+            )
+            raise serializers.ValidationError(detail) from exc
+
+
+class ConversaoCentroSerializer(ConversaoSerializer):
+    id_centro = serializers.PrimaryKeyRelatedField(
+        queryset=Centro.objects.all(), source="centro"
+    )
+
+
+class ConversaoUnidadeSerializer(ConversaoSerializer):
+    id_unidade = serializers.PrimaryKeyRelatedField(
+        queryset=Unidade.objects.all().select_related("centro"), source="unidade"
+    )
+
+
 class TransacaoOperationSerializer(serializers.Serializer):
     SUPPORTED_OPERATIONS = [
         (Transacao.Operacao.CREDITO, "Crédito"),
@@ -380,7 +445,6 @@ class TransacaoOperationSerializer(serializers.Serializer):
         (Transacao.Operacao.TRANSFERENCIA, "Transferência entre unidades"),
         (Transacao.Operacao.DESPESA, "Despesa"),
         (Transacao.Operacao.ANULACAO, "Anulação"),
-        (Transacao.Operacao.CONVERSAO, "Conversão de natureza"),
     ]
 
     operacao = serializers.ChoiceField(choices=SUPPORTED_OPERATIONS)
@@ -395,12 +459,6 @@ class TransacaoOperationSerializer(serializers.Serializer):
     )
     id_empenho = serializers.PrimaryKeyRelatedField(
         queryset=Empenho.objects.all(), required=False, source="empenho"
-    )
-    id_empenho_origem = serializers.PrimaryKeyRelatedField(
-        queryset=Empenho.objects.all(), required=False, source="empenho_origem"
-    )
-    id_empenho_destino = serializers.PrimaryKeyRelatedField(
-        queryset=Empenho.objects.all(), required=False, source="empenho_destino"
     )
     id_unidade = serializers.PrimaryKeyRelatedField(
         queryset=Unidade.objects.all(),
@@ -461,11 +519,6 @@ class TransacaoOperationSerializer(serializers.Serializer):
                 "montante",
             ),
             Transacao.Operacao.ANULACAO: ("empenho", "montante"),
-            Transacao.Operacao.CONVERSAO: (
-                "empenho_origem",
-                "empenho_destino",
-                "montante",
-            ),
         }
         missing = [
             field for field in required_by_operation[operacao] if field not in attrs
@@ -540,13 +593,7 @@ class TransacaoOperationSerializer(serializers.Serializer):
                     estimada=validated_data["estimada"],
                     **kwargs,
                 )
-            return services.converter_natureza(
-                validated_data["empenho_origem"],
-                validated_data["empenho_destino"],
-                validated_data["montante"],
-                unidade=validated_data.get("unidade"),
-                **kwargs,
-            )
+            raise serializers.ValidationError("Operação não suportada.")
         except (DjangoValidationError, services.RegraDeNegocio) as exc:
             detail = (
                 services.detalhe_validacao(exc)

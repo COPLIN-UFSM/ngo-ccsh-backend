@@ -573,8 +573,10 @@ def registrar_despesa(
 
 
 def converter_natureza(
-    empenho_origem: Empenho,
-    empenho_destino: Empenho,
+    centro: Centro,
+    ano_fiscal: int,
+    natureza_origem: Natureza,
+    natureza_destino: Natureza,
     montante,
     usuario,
     *,
@@ -583,33 +585,26 @@ def converter_natureza(
     justificativa: str = "",
 ) -> Transacao:
     """
-    Converte recurso de uma natureza para outra (regra 6): tira do empenho de origem e
-    coloca no de destino (que tem outra natureza), e move junto o saldo da unidade.
+    Converte recurso não empenhado do centro ou de uma unidade entre naturezas.
     """
-    if empenho_origem.centro_id != empenho_destino.centro_id:
-        raise ValidationError("Os empenhos precisam ser do mesmo centro.")
-    if empenho_origem.ano_fiscal != empenho_destino.ano_fiscal:
-        raise ValidationError("Os empenhos precisam ser do mesmo ano fiscal.")
-    if empenho_origem.natureza_id == empenho_destino.natureza_id:
-        raise ValidationError("A conversão exige empenhos de naturezas diferentes.")
+    if natureza_origem.pk == natureza_destino.pk:
+        raise ValidationError("A conversão exige naturezas diferentes.")
     valor = _positivo(montante)
     linhas = [
         LinhaSpec(
             Codigo.CONVERSAO_NATUREZA,
-            empenho_origem.centro,
-            empenho_origem.ano_fiscal,
-            empenho_origem.natureza,
+            centro,
+            ano_fiscal,
+            natureza_origem,
             -valor,
-            empenho=empenho_origem,
             unidade=unidade,
         ),
         LinhaSpec(
             Codigo.CONVERSAO_NATUREZA,
-            empenho_destino.centro,
-            empenho_destino.ano_fiscal,
-            empenho_destino.natureza,
+            centro,
+            ano_fiscal,
+            natureza_destino,
             valor,
-            empenho=empenho_destino,
             unidade=unidade,
         ),
     ]
@@ -627,6 +622,32 @@ def converter_natureza(
 # ---------------------------------------------------------------------------
 
 _NAO_CORRIGIVEIS = {Operacao.FECHAMENTO, Operacao.REABERTURA, Operacao.LISTA_SIAFI}
+
+
+def _validar_linhas_conversao(linhas: Sequence[LinhaSpec]) -> None:
+    if not linhas:
+        return
+    if len(linhas) != 2:
+        raise ValidationError("A conversão deve ter dois lançamentos.")
+    saidas = [linha for linha in linhas if linha.montante < 0]
+    entradas = [linha for linha in linhas if linha.montante > 0]
+    if len(saidas) != 1 or len(entradas) != 1:
+        raise ValidationError("A conversão exige uma saída e uma entrada.")
+    saida, entrada = saidas[0], entradas[0]
+    if (
+        any(linha.tipo != Codigo.CONVERSAO_NATUREZA for linha in linhas)
+        or any(
+            linha.empenho is not None or linha.finalidade is not None
+            for linha in linhas
+        )
+        or saida.centro.pk != entrada.centro.pk
+        or saida.ano_fiscal != entrada.ano_fiscal
+        or saida.natureza.pk == entrada.natureza.pk
+        or (saida.unidade.pk if saida.unidade else None)
+        != (entrada.unidade.pk if entrada.unidade else None)
+        or saida.montante != -entrada.montante
+    ):
+        raise ValidationError("Os lançamentos da conversão são incompatíveis.")
 
 
 @transaction.atomic
@@ -660,6 +681,7 @@ def corrigir_transacao(
             f"Transações do tipo '{transacao.get_operacao_display()}' não são "
             "corrigidas por esta operação."
         )
+    transacao = Transacao.objects.select_for_update().get(pk=transacao.pk)
     if transacao.correcoes.exists():
         raise RegraDeNegocio(
             "Esta transação já foi corrigida; corrija a transação mais recente "
@@ -678,6 +700,13 @@ def corrigir_transacao(
         if linhas is not None
         else [LinhaSpec.de_lancamento(item) for item in vigentes]
     )
+    original = transacao
+    while original.corrige_id:
+        original = original.corrige
+    if original.operacao == Operacao.CONVERSAO:
+        _validar_linhas_conversao(novas)
+    elif any(linha.tipo == Codigo.CONVERSAO_NATUREZA for linha in novas):
+        raise ValidationError("A correção não pode criar uma conversão.")
     estimada_final = transacao.estimada if estimada is None else estimada
     beneficiario_final = (
         transacao.beneficiario if beneficiario is _MANTER else beneficiario

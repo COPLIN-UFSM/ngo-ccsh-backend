@@ -1,13 +1,16 @@
 from decimal import Decimal
 
 from despesas import saldos
+from despesas.serializers import ConversaoCentroSerializer, TransacaoReadSerializer
 from despesas.serializers_saldos import (
     CentroComSaldoSerializer,
 )
 from drf_spectacular.utils import extend_schema
 from entidades.filters import CentroSaldoFilterSet
 from entidades.models import Centro
-from rest_framework import serializers, viewsets
+from rest_framework import serializers, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
 
 
 class SaldoQuerySerializer(serializers.Serializer):
@@ -58,6 +61,20 @@ class CentroSaldoViewSet(_SaldoViewSetMixin, viewsets.ReadOnlyModelViewSet):
     queryset = Centro.objects.all().order_by("id_centro_interno")
     serializer_class = CentroComSaldoSerializer
     filterset_class = CentroSaldoFilterSet
+
+    @extend_schema(
+        request=ConversaoCentroSerializer, responses={201: TransacaoReadSerializer}
+    )
+    @action(detail=False, methods=["post"])
+    def converter(self, request):
+        serializer = ConversaoCentroSerializer(
+            data=request.data, context={"request": request}
+        )
+        serializer.is_valid(raise_exception=True)
+        return Response(
+            TransacaoReadSerializer(serializer.save()).data,
+            status=status.HTTP_201_CREATED,
+        )
 
     def _filtrar_por_saldo_minimo(self, queryset, ano_fiscal, saldo_minimo):
         return saldos.filtrar_centros_por_saldo_minimo(

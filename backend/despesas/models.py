@@ -403,7 +403,7 @@ class TipoMovimento(models.Model):
         ),
         Codigo.PAGAMENTO: _Definicao("Pagamento", True, True, "obrigatorio", "livre"),
         Codigo.CONVERSAO_NATUREZA: _Definicao(
-            "Conversão", True, False, "obrigatorio", "livre"
+            "Conversão", True, False, "proibido", "livre"
         ),
         Codigo.TRANSPORTE_SAIDA: _Definicao(
             "Transporte saída", True, False, "obrigatorio", "livre"
@@ -661,7 +661,25 @@ class Lancamento(models.Model):
                         else "."
                     )
                 )
-            if regra == "proibido" and valor is not None:
+            estorno_conversao_antiga = (
+                nome == "empenho"
+                and self.estorna_id is not None
+                and self.tipo_movimento.codigo
+                == TipoMovimento.Codigo.CONVERSAO_NATUREZA
+                and self.estorna.tipo_movimento_id == self.tipo_movimento_id
+                and self.estorna.empenho_id == valor
+                and self.estorna.centro_id == self.centro_id
+                and self.estorna.ano_fiscal == self.ano_fiscal
+                and self.estorna.natureza_id == self.natureza_id
+                and self.estorna.unidade_id == self.unidade_id
+                and self.estorna.finalidade_id == self.finalidade_id
+                and self.estorna.montante == -self.montante
+            )
+            if (
+                regra == "proibido"
+                and valor is not None
+                and not estorno_conversao_antiga
+            ):
                 raise ValidationError(f"'{definicao.nome}' não pode ter {nome}.")
         if self.empenho_id:
             empenho = self.empenho
