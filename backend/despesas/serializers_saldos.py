@@ -29,6 +29,7 @@ class CentroSaldoSerializer(serializers.Serializer):
     orcamento = serializers.DecimalField(max_digits=15, decimal_places=2)
     gasto = serializers.DecimalField(max_digits=15, decimal_places=2)
     empenhado = serializers.DecimalField(max_digits=15, decimal_places=2)
+    alocado = serializers.DecimalField(max_digits=15, decimal_places=2)
     saldo = serializers.DecimalField(max_digits=15, decimal_places=2)
     saldo_projetado = serializers.DecimalField(max_digits=15, decimal_places=2)
     distribuido_unidades = serializers.DecimalField(max_digits=15, decimal_places=2)
@@ -138,6 +139,7 @@ def _saldos_centro(centro: Centro, naturezas, saldos_calculados):
         orcamento = valores.get("orcamento", ZERO)
         gasto = valores.get("gasto", ZERO)
         empenhado = valores.get("empenhado", ZERO)
+        alocado = valores.get("alocado", ZERO)
         distribuido = valores.get("distribuido_unidades", ZERO)
         resultado.append(
             {
@@ -146,6 +148,7 @@ def _saldos_centro(centro: Centro, naturezas, saldos_calculados):
                 "orcamento": _valor(orcamento),
                 "gasto": _valor(gasto),
                 "empenhado": _valor(empenhado),
+                "alocado": _valor(alocado),
                 "saldo": _valor(orcamento - gasto),
                 "saldo_projetado": _valor(orcamento - gasto - empenhado),
                 "distribuido_unidades": _valor(distribuido),

@@ -208,6 +208,67 @@ class TransactionApiTests(BaseRazao):
         self.assertEqual(capital["distribuido_unidades"], "0.00")
         self.assertEqual(capital["nao_distribuido_unidades"], "20.00")
 
+    def test_center_allocated_balance_sums_units_and_excludes_paid_installments(self):
+        self.creditar(1000)
+        self.distribuir(self.A, 300)
+        self.distribuir(self.B, 200)
+        empenho = self.novo_empenho("001", self.bolsa2a)
+        services.reforcar_empenho(empenho, 300, self.usuario)
+
+        vinculo_a = VinculoBolsa.objects.create(
+            bolsista=self.bolsista("Bolsista A", "101"),
+            unidade=self.A,
+            finalidade=self.bolsa2a,
+            valor_mensal=Decimal("100"),
+            inicio=dt.date(2026, 7, 1),
+            fim=dt.date(2026, 8, 31),
+        )
+        vinculo_b = VinculoBolsa.objects.create(
+            bolsista=self.bolsista("Bolsista B", "102"),
+            unidade=self.B,
+            finalidade=self.bolsa2a,
+            valor_mensal=Decimal("50"),
+            inicio=dt.date(2026, 7, 1),
+            fim=dt.date(2026, 8, 31),
+        )
+        services.gerar_parcelas(vinculo_a)
+        services.gerar_parcelas(vinculo_b)
+
+        def saldo_alocado_centro():
+            response = self.api.get(
+                reverse("despesas:centros-list"), {"ano_fiscal": 2026}
+            )
+            self.assertEqual(response.status_code, 200, response.data)
+            center_rows = (
+                response.data["data"]
+                if isinstance(response.data, dict)
+                else response.data
+            )
+            center = next(
+                item
+                for item in center_rows
+                if item["id_centro_interno"] == self.centro.pk
+            )
+            return next(
+                item["alocado"]
+                for item in center["saldos"]
+                if item["id_natureza"] == self.custeio.pk
+            )
+
+        self.assertEqual(saldo_alocado_centro(), "300.00")
+
+        parcela = vinculo_a.parcelas.get(competencia=dt.date(2026, 7, 1))
+        lista = services.criar_lista(self.centro, parcela.competencia)
+        services.incluir_parcelas(lista, [parcela])
+        services.pagar_lista(
+            lista,
+            self.usuario,
+            "SIAFI-2026-001",
+            divisoes={parcela.pk: [(empenho, parcela.valor)]},
+        )
+
+        self.assertEqual(saldo_alocado_centro(), "200.00")
+
     def test_saldo_nao_distribuido_considera_despesa_propria_e_estorno(self):
         self.creditar(1000)
         self.distribuir(self.A, 300)

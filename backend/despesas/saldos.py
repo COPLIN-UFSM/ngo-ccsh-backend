@@ -416,6 +416,28 @@ def saldos_centros(centro_ids, ano_fiscal, natureza_ids):
             - (linha["saldo_unidades"] or ZERO),
             "distribuido_unidades": linha["distribuido_unidades"] or ZERO,
         }
+
+    alocacoes = (
+        ParcelaBolsa.objects.filter(
+            vinculo__unidade__centro_id__in=centro_ids,
+            vinculo__finalidade__natureza_id__in=natureza_ids,
+            ano_fiscal=ano_fiscal,
+            status=ParcelaBolsa.Status.ALOCADA,
+        )
+        .order_by()
+        .values(
+            "vinculo__unidade__centro_id",
+            "vinculo__finalidade__natureza_id",
+        )
+        .annotate(alocado=Sum("valor"))
+    )
+    for linha in alocacoes:
+        chave = (
+            linha["vinculo__unidade__centro_id"],
+            linha["vinculo__finalidade__natureza_id"],
+        )
+        resultado.setdefault(chave, {})["alocado"] = linha["alocado"] or ZERO
+
     return resultado
 
 
