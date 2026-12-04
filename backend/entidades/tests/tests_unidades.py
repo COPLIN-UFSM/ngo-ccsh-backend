@@ -2,7 +2,14 @@ from django.urls import reverse
 from ngo_ccsh.tests.mixins import BaseAuthenticatedUserTestCase
 from rest_framework import status
 
-from entidades.models import Centro, SituacaoUnidade, TipoUnidade, Unidade, UnidadeSIE
+from entidades.models import (
+    Centro,
+    CentroSIE,
+    SituacaoUnidade,
+    TipoUnidade,
+    Unidade,
+    UnidadeSIE,
+)
 
 
 class UnidadeViewTestCase(BaseAuthenticatedUserTestCase):
@@ -40,6 +47,31 @@ class UnidadeViewTestCase(BaseAuthenticatedUserTestCase):
         self.authentication(self.user_data_adm)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_get_unidades_imports_unlinked_sie_records(self):
+        centro_sie = CentroSIE.objects.create(
+            nome_centro="Centro SIE",
+            sigla_centro="SIE-C",
+            cod_estruturado="SIE-C",
+        )
+        unidade_sie = UnidadeSIE.objects.create(
+            nome_unidade="Unidade SIE",
+            cod_estruturado="SIE-C.01",
+            centro_id=centro_sie.pk,
+            tipo_unidade=self.tipo_unidade,
+            situacao_unidade=self.situacao_unidade,
+        )
+        self.authentication(self.user_data_adm)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        unidade = Unidade._base_manager.get(unidade_sie=unidade_sie)
+        self.assertEqual(unidade.centro.centro_sie_id, centro_sie.pk)
+        self.assertIn(
+            unidade.pk,
+            {item["id_unidade_interna"] for item in response.data["data"]},
+        )
 
     def test_categorical_filters_match_related_fields_and_multiple_values(self):
         Unidade.objects.create(
@@ -151,7 +183,13 @@ class SingleUnidadeViewTestCase(BaseAuthenticatedUserTestCase):
         self.situacao_unidade = SituacaoUnidade.objects.create(
             situacao_unidade="MUITO BOA"
         )
+        self.centro_sie = CentroSIE.objects.create(
+            nome_centro="Curso X",
+            sigla_centro="CoisaBonita12",
+            cod_estruturado="TdTEST",
+        )
         self.centro = Centro.objects.create(
+            centro_sie=self.centro_sie,
             nome_centro="Curso X",
             sigla_centro="CoisaBonita12",
             cod_estruturado="TdTEST",

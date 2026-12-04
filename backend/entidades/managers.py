@@ -1,10 +1,18 @@
 import logging
+from collections import Counter, defaultdict
+from itertools import islice
 
 from django.apps import apps
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, models, transaction
 
 logger = logging.getLogger(__name__)
+
+SIE_IMPORT_BATCH_SIZE = 500
+
+
+class SIESynchronizationConflict(Exception):
+    pass
 
 
 def import_sie_contacts(pessoa, pessoa_sie, emails=None, telefones=None):
@@ -117,13 +125,27 @@ class ResolveFromSIEManager(models.Manager.from_queryset(ResolveFromSIEQuerySet)
     sie_link_field = None
     # Campos com o mesmo nome e significado no modelo interno e no SIE
     sie_shared_fields = ()
+    # Campo único usado para associar um registro interno ainda não vinculado.
+    sie_match_field = None
 
     @property
     def sie_model(self):
         return apps.get_model("entidades", self.sie_model_name)
 
+    def get_sie_queryset(self):
+        return self.sie_model._base_manager.all()
+
     def import_from_sie(self, sie_obj):
         raise NotImplementedError
+
+    def sie_values(self, sie_obj):
+        return {field: getattr(sie_obj, field) for field in self.sie_shared_fields}
+
+    def prepare_sie_batch(self, sie_objects):
+        return {}
+
+    def after_sie_sync(self, internal_obj, sie_obj, batch_data):
+        return {}
 
     def _translate_lookups(self, lookups):
         """Converte lookups do modelo interno para o SIE; None se não for possível."""
@@ -145,47 +167,232 @@ class ResolveFromSIEManager(models.Manager.from_queryset(ResolveFromSIEQuerySet)
         if not sie_lookups:
             return
 
-        sie_objs = list(self.sie_model.objects.filter(**sie_lookups))
-        if not sie_objs:
-            return
-
-        # _base_manager evita recursão por este manager
-        existentes = set(
-            self.model._base_manager.filter(
-                **{f"{self.sie_link_field}__in": [s.pk for s in sie_objs]}
-            ).values_list(f"{self.sie_link_field}_id", flat=True)
+        self.synchronize_sie_objects(
+            self.get_sie_queryset()
+            .filter(**sie_lookups)
+            .order_by("pk")
+            .iterator(chunk_size=SIE_IMPORT_BATCH_SIZE)
         )
-        for sie in sie_objs:
-            if sie.pk in existentes:
-                continue
-            try:
-                with transaction.atomic():
-                    self.import_from_sie(sie)
-            except IntegrityError:
-                # Cópia criada concorrentemente ou conflito de chave única
-                pass
+
+    def _synchronization_conflict(self, sie_obj):
+        return SIESynchronizationConflict(
+            f"Could not synchronize {self.sie_model.__name__} record {sie_obj.pk} "
+            f"with {self.model.__name__}; unique values conflict."
+        )
+
+    def _find_by_sie_id(self, sie_obj):
+        return self.model._base_manager.filter(
+            **{f"{self.sie_link_field}_id": sie_obj.pk}
+        ).first()
+
+    def _find_by_match_value(self, sie_obj):
+        return self.model._base_manager.filter(
+            **{
+                self.sie_match_field: getattr(sie_obj, self.sie_match_field),
+            }
+        ).first()
+
+    def _sie_values(self, sie_obj):
+        values = self.sie_values(sie_obj)
+        values[self.sie_link_field] = sie_obj
+        return values
+
+    def _refresh_from_sie(self, internal_obj, sie_obj):
+        changed_fields = []
+        for field, value in self._sie_values(sie_obj).items():
+            if isinstance(value, models.Model):
+                current = getattr(internal_obj, f"{field}_id")
+                expected = value.pk
+            else:
+                current = getattr(internal_obj, field)
+                expected = value
+
+            if current != expected:
+                setattr(internal_obj, field, value)
+                changed_fields.append(field)
+
+        if changed_fields:
+            internal_obj.save(update_fields=changed_fields)
+        return bool(changed_fields)
+
+    def synchronize_sie_object(self, sie_obj, batch_data=None):
+        try:
+            with transaction.atomic():
+                internal_obj = self._find_by_sie_id(sie_obj)
+                if internal_obj is not None:
+                    status = (
+                        "updated"
+                        if self._refresh_from_sie(internal_obj, sie_obj)
+                        else "unchanged"
+                    )
+                else:
+                    internal_obj = self._find_by_match_value(sie_obj)
+                    if internal_obj is not None:
+                        linked_sie_id = getattr(
+                            internal_obj, f"{self.sie_link_field}_id"
+                        )
+                        if linked_sie_id not in (None, sie_obj.pk):
+                            raise self._synchronization_conflict(sie_obj)
+                        self._refresh_from_sie(internal_obj, sie_obj)
+                        status = "linked"
+                    else:
+                        try:
+                            with transaction.atomic():
+                                internal_obj = self.import_from_sie(sie_obj)
+                        except IntegrityError as error:
+                            internal_obj = self._find_by_sie_id(sie_obj)
+                            if internal_obj is None:
+                                internal_obj = self._find_by_match_value(sie_obj)
+                            if internal_obj is None:
+                                raise self._synchronization_conflict(sie_obj) from error
+
+                            linked_sie_id = getattr(
+                                internal_obj, f"{self.sie_link_field}_id"
+                            )
+                            if linked_sie_id not in (None, sie_obj.pk):
+                                raise self._synchronization_conflict(sie_obj) from error
+
+                            self._refresh_from_sie(internal_obj, sie_obj)
+                            status = (
+                                "updated" if linked_sie_id == sie_obj.pk else "linked"
+                            )
+                        else:
+                            status = "created"
+
+                related_counts = self.after_sie_sync(
+                    internal_obj, sie_obj, batch_data or {}
+                )
+                return status, related_counts
+        except SIESynchronizationConflict:
+            raise
+        except (IntegrityError, ValidationError) as error:
+            raise self._synchronization_conflict(sie_obj) from error
+
+    def synchronize_sie_objects(
+        self,
+        sie_objects,
+        *,
+        batch_size=SIE_IMPORT_BATCH_SIZE,
+        continue_on_conflict=False,
+    ):
+        counts = Counter()
+        conflict_details = []
+        sie_iterator = iter(sie_objects)
+
+        while True:
+            batch = list(islice(sie_iterator, batch_size))
+            if not batch:
+                break
+
+            batch_data = self.prepare_sie_batch(batch)
+            for sie_obj in batch:
+                try:
+                    status, related_counts = self.synchronize_sie_object(
+                        sie_obj, batch_data.get(sie_obj.pk)
+                    )
+                except SIESynchronizationConflict as error:
+                    counts["conflicts"] += 1
+                    conflict_details.append(str(error))
+                    if not continue_on_conflict:
+                        raise
+                    continue
+
+                counts[status] += 1
+                counts.update(related_counts)
+
+        result = {
+            key: counts[key]
+            for key in (
+                "created",
+                "linked",
+                "updated",
+                "unchanged",
+                "conflicts",
+                "emails_created",
+                "email_conflicts",
+                "invalid_emails",
+                "telefones_created",
+                "invalid_telefones",
+            )
+        }
+        result["conflict_details"] = conflict_details
+        return result
+
+    def synchronize_sie_records(
+        self,
+        *,
+        missing_only=False,
+        batch_size=SIE_IMPORT_BATCH_SIZE,
+        continue_on_conflict=False,
+    ):
+        queryset = self.get_sie_queryset()
+        if missing_only:
+            linked_sie_ids = self.model._base_manager.filter(
+                **{f"{self.sie_link_field}__isnull": False}
+            ).values_list(f"{self.sie_link_field}_id", flat=True)
+            queryset = queryset.exclude(pk__in=linked_sie_ids)
+
+        return self.synchronize_sie_objects(
+            queryset.order_by("pk").iterator(chunk_size=batch_size),
+            batch_size=batch_size,
+            continue_on_conflict=continue_on_conflict,
+        )
 
 
 class PessoaManager(ResolveFromSIEManager):
     sie_model_name = "PessoaSIE"
     sie_link_field = "pessoa_sie"
     sie_shared_fields = ("nome_pessoa", "cpf", "rg")
+    sie_match_field = "cpf"
+
+    def prepare_sie_batch(self, pessoas_sie):
+        pessoa_sie_ids = [pessoa_sie.pk for pessoa_sie in pessoas_sie]
+        emails = defaultdict(list)
+        for pessoa_sie_id, email in (
+            apps.get_model("entidades", "EmailSIE")
+            ._base_manager.filter(pessoa_sie_id__in=pessoa_sie_ids)
+            .values_list("pessoa_sie_id", "email")
+        ):
+            emails[pessoa_sie_id].append(email)
+
+        telefones = defaultdict(list)
+        for pessoa_sie_id, telefone in (
+            apps.get_model("entidades", "TelefoneSIE")
+            ._base_manager.filter(pessoa_sie_id__in=pessoa_sie_ids)
+            .values_list("pessoa_sie_id", "telefone")
+        ):
+            telefones[pessoa_sie_id].append(telefone)
+
+        return {
+            pessoa_sie_id: {
+                "emails": emails[pessoa_sie_id],
+                "telefones": telefones[pessoa_sie_id],
+            }
+            for pessoa_sie_id in pessoa_sie_ids
+        }
+
+    def after_sie_sync(self, internal_obj, sie_obj, batch_data):
+        return import_sie_contacts(
+            internal_obj,
+            sie_obj,
+            emails=batch_data.get("emails", []),
+            telefones=batch_data.get("telefones", []),
+        )
 
     def import_from_sie(self, pessoa):
-        internal_person = self.create(
+        return self.create(
             pessoa_sie=pessoa,
             nome_pessoa=pessoa.nome_pessoa,
             cpf=pessoa.cpf,
             rg=pessoa.rg,
         )
-        import_sie_contacts(internal_person, pessoa)
-        return internal_person
 
 
 class CentroManager(ResolveFromSIEManager):
     sie_model_name = "CentroSIE"
     sie_link_field = "centro_sie"
     sie_shared_fields = ("nome_centro", "sigla_centro", "cod_estruturado")
+    sie_match_field = "cod_estruturado"
 
     def import_from_sie(self, centro):
         return self.create(
@@ -200,6 +407,48 @@ class UnidadeManager(ResolveFromSIEManager):
     sie_model_name = "UnidadeSIE"
     sie_link_field = "unidade_sie"
     sie_shared_fields = ("nome_unidade", "cod_estruturado")
+    sie_match_field = "cod_estruturado"
+
+    def get_sie_queryset(self):
+        return (
+            super()
+            .get_sie_queryset()
+            .select_related("centro", "tipo_unidade", "situacao_unidade")
+        )
+
+    def import_matching_from_sie(self, **lookups):
+        if self._translate_lookups(lookups):
+            from entidades.models import Centro
+
+            Centro.objects.synchronize_sie_records(missing_only=True)
+        return super().import_matching_from_sie(**lookups)
+
+    def synchronize_sie_records(
+        self,
+        *,
+        missing_only=False,
+        batch_size=SIE_IMPORT_BATCH_SIZE,
+        continue_on_conflict=False,
+        sync_centers=True,
+    ):
+        if sync_centers:
+            from entidades.models import Centro
+
+            Centro.objects.synchronize_sie_records(missing_only=True)
+
+        return super().synchronize_sie_records(
+            missing_only=missing_only,
+            batch_size=batch_size,
+            continue_on_conflict=continue_on_conflict,
+        )
+
+    def sie_values(self, sie_obj):
+        return {
+            **super().sie_values(sie_obj),
+            "centro": sie_obj.centro,
+            "tipo_unidade": sie_obj.tipo_unidade,
+            "situacao_unidade": sie_obj.situacao_unidade,
+        }
 
     def import_from_sie(self, unidade):
         return self.create(

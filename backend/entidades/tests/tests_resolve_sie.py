@@ -1,5 +1,6 @@
 from django.test import TestCase
 
+from entidades.managers import SIESynchronizationConflict
 from entidades.models import (
     Centro,
     CentroSIE,
@@ -7,8 +8,12 @@ from entidades.models import (
     EmailSIE,
     Pessoa,
     PessoaSIE,
+    SituacaoUnidade,
     Telefone,
     TelefoneSIE,
+    TipoUnidade,
+    Unidade,
+    UnidadeSIE,
 )
 
 
@@ -46,6 +51,99 @@ class ResolveFromSIETestCase(TestCase):
         Centro.objects.get(sigla_centro="CX")
         Centro.objects.filter(sigla_centro="CX").first()
         self.assertEqual(Centro.objects.count(), 1)
+
+    def test_synchronize_links_internal_center_and_refreshes_sie_fields(self):
+        centro = Centro.objects.create(
+            nome_centro="Nome antigo",
+            sigla_centro="CX-ANTIGO",
+            cod_estruturado="CX01",
+        )
+        centro_id = centro.pk
+
+        counts = Centro.objects.synchronize_sie_records()
+        centro.refresh_from_db()
+
+        self.assertEqual(counts["linked"], 1)
+        self.assertEqual(centro.pk, centro_id)
+        self.assertEqual(centro.centro_sie_id, self.centro_sie.pk)
+        self.assertEqual(centro.nome_centro, self.centro_sie.nome_centro)
+        self.assertEqual(centro.sigla_centro, self.centro_sie.sigla_centro)
+
+    def test_synchronize_records_is_idempotent(self):
+        first = Centro.objects.synchronize_sie_records()
+        second = Centro.objects.synchronize_sie_records()
+
+        self.assertEqual(first["created"], 1)
+        self.assertEqual(second["unchanged"], 1)
+        self.assertEqual(Centro.objects.count(), 1)
+
+    def test_synchronize_links_person_by_cpf_and_refreshes_sie_fields(self):
+        pessoa_sie = PessoaSIE.objects.create(
+            nome_pessoa="Nome SIE",
+            cpf="1234",
+            rg="4567",
+        )
+        pessoa = Pessoa.objects.create(
+            nome_pessoa="Nome interno",
+            cpf="1234",
+            rg="8910",
+        )
+        pessoa_id = pessoa.pk
+
+        counts = Pessoa.objects.synchronize_sie_records()
+        pessoa.refresh_from_db()
+
+        self.assertEqual(counts["linked"], 1)
+        self.assertEqual(pessoa.pk, pessoa_id)
+        self.assertEqual(pessoa.pessoa_sie_id, pessoa_sie.pk)
+        self.assertEqual(pessoa.nome_pessoa, pessoa_sie.nome_pessoa)
+        self.assertEqual(pessoa.rg, pessoa_sie.rg)
+
+    def test_unresolved_person_unique_value_conflict_is_reported(self):
+        pessoa_sie = PessoaSIE.objects.create(
+            nome_pessoa="Ana",
+            cpf="1234",
+            rg="4567",
+        )
+        Pessoa.objects.create(nome_pessoa="Pessoa interna", cpf="1234", rg="8910")
+        Pessoa.objects.create(nome_pessoa="Outra pessoa", cpf="9999", rg="4567")
+
+        with self.assertRaises(SIESynchronizationConflict):
+            Pessoa.objects.synchronize_sie_records()
+
+        self.assertFalse(Pessoa._base_manager.filter(pessoa_sie=pessoa_sie).exists())
+
+    def test_unidade_sie_center_reference_uses_sie_identity(self):
+        centro_sie = CentroSIE.objects.create(
+            id_centro_sie=7001,
+            nome_centro="Centro SIE",
+            sigla_centro="SIE-C",
+            cod_estruturado="SIE-C",
+        )
+        centro = Centro.objects.create(
+            id_centro_interno=8001,
+            centro_sie=centro_sie,
+            nome_centro="Centro SIE",
+            sigla_centro="SIE-C",
+            cod_estruturado="SIE-C",
+        )
+        tipo_unidade = TipoUnidade.objects.create(tipo_unidade="Departamento")
+        situacao_unidade = SituacaoUnidade.objects.create(situacao_unidade="Ativa")
+        unidade_sie = UnidadeSIE.objects.create(
+            nome_unidade="Unidade SIE",
+            cod_estruturado="SIE-C.01",
+            centro_id=centro_sie.pk,
+            tipo_unidade=tipo_unidade,
+            situacao_unidade=situacao_unidade,
+        )
+
+        self.assertEqual(unidade_sie.centro.pk, centro.pk)
+
+        counts = Unidade.objects.synchronize_sie_records()
+        unidade = Unidade.objects.get(unidade_sie=unidade_sie)
+
+        self.assertEqual(counts["created"], 1)
+        self.assertEqual(unidade.centro_id, centro.pk)
 
     def test_inexistente_continua_inexistente(self):
         with self.assertRaises(Centro.DoesNotExist):

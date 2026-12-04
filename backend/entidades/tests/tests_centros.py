@@ -28,6 +28,23 @@ class CentroViewTestCase(BaseAuthenticatedUserTestCase):
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
+    def test_get_centros_imports_unlinked_sie_records(self):
+        centro_sie = CentroSIE.objects.create(
+            nome_centro="Centro SIE",
+            sigla_centro="SIE-C",
+            cod_estruturado="SIE-C",
+        )
+        self.authentication(self.user_data_adm)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        centro = Centro._base_manager.get(centro_sie=centro_sie)
+        self.assertIn(
+            centro.pk,
+            {item["id_centro_interno"] for item in response.data["data"]},
+        )
+
     def test_create_centro(self):
         self.authentication(self.user_data_adm)
         response = self.client.post(self.url, data=self.centro_data, format="json")

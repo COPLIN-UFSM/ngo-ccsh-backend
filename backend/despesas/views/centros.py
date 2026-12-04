@@ -26,6 +26,8 @@ class SaldoQuerySerializer(serializers.Serializer):
 class _SaldoViewSetMixin:
     @extend_schema(parameters=[SaldoQuerySerializer])
     def list(self, request, *args, **kwargs):
+        self._saldo_query_data()
+        self.get_queryset().model.objects.synchronize_sie_records(missing_only=True)
         return super().list(request, *args, **kwargs)
 
     def _saldo_query_data(self):

@@ -34,6 +34,12 @@ from entidades.serializers import (
 detailNotAllowed = "Método não permitido para elementos cadastrados no SIE."
 
 
+class _SIESyncListMixin:
+    def list(self, request, *args, **kwargs):
+        self.get_queryset().model.objects.synchronize_sie_records(missing_only=True)
+        return super().list(request, *args, **kwargs)
+
+
 class TipoUnidadeViewSet(viewsets.ModelViewSet):
     queryset = TipoUnidade.objects.all().order_by("id_tipo_unidade")
     serializer_class = TipoUnidadeSerializer
@@ -46,7 +52,7 @@ class SituacaoUnidadeViewSet(viewsets.ModelViewSet):
     http_method_names = ["get"]
 
 
-class CentroViewSet(viewsets.ModelViewSet):
+class CentroViewSet(_SIESyncListMixin, viewsets.ModelViewSet):
     queryset = Centro.objects.all().order_by("nome_centro")
     serializer_class = CentroSerializer
     http_method_names = ["get", "post", "patch"]
@@ -64,7 +70,7 @@ class CentroViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
 
-class UnidadeViewSet(viewsets.ModelViewSet):
+class UnidadeViewSet(_SIESyncListMixin, viewsets.ModelViewSet):
     queryset = (
         Unidade.objects.all()
         .select_related("centro", "tipo_unidade", "situacao_unidade")
@@ -131,7 +137,7 @@ class CursoViewSet(viewsets.ModelViewSet):
     filter_backends = (SearchFilter,)
 
 
-class PessoaViewSet(viewsets.ModelViewSet):
+class PessoaViewSet(_SIESyncListMixin, viewsets.ModelViewSet):
     queryset = (
         Pessoa.objects.all()
         .prefetch_related("telefone_set", "email_set")

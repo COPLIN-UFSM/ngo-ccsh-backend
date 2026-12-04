@@ -83,11 +83,21 @@ Depois, com o container rodando, crie o super usuário:
 docker compose -f docker-compose.yml exec web python manage.py createsuperuser
 ```
 
-Importe os servidores ativos da UFSM com o comando:
+Antes de liberar o sistema para uso, sincronize as cópias internas de centros,
+unidades e pessoas com o SIE:
 
 ```bash
-docker compose -f docker-compose.yml exec web python manage.py import_servidores_ativos
+docker compose -f docker-compose.yml exec web python manage.py sincronizar_entidades_sie
 ```
+
+O comando pode ser executado novamente: ele vincula registros internos existentes
+pelas chaves naturais, atualiza os dados de origem do SIE e cria os espelhos ausentes.
+Conflitos de identidade são informados e fazem o comando terminar com erro; resolva-os
+e execute-o novamente. Problemas de contatos são informados como avisos.
+
+O comando sincroniza todas as pessoas e contatos disponíveis no SIE, incluindo as
+vinculadas a servidores ativos. Servidores ativos sem pessoa correspondente na view
+`v_sie_pessoas` são reportados como aviso.
 
 Para verificar se os modelos que não são gerenciados pelo Django estão de acordo com as tabelas e views do banco de 
 dados, verifique com

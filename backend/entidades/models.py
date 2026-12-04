@@ -106,7 +106,11 @@ class UnidadeSIE(models.Model):
     )
 
     centro = models.ForeignKey(
-        Centro, models.DO_NOTHING, db_column="id_centro_sie", db_constraint=False
+        Centro,
+        models.DO_NOTHING,
+        to_field="centro_sie",
+        db_column="id_centro_sie",
+        db_constraint=False,
     )
     tipo_unidade = models.ForeignKey(
         TipoUnidade,

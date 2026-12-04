@@ -40,7 +40,7 @@ class PessoaViewTestCase(BaseAuthenticatedUserTestCase):
         self.authentication(self.user_data_adm)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["count"], 7)  # Contando com os criados no setup.
+        self.assertEqual(response.data["count"], 8)  # Inclui a pessoa importada do SIE.
         self.assertIn(
             {
                 "id_pessoa_interna": 7,

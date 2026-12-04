@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from entidades.models import Centro
+from entidades.models import Centro, CentroSIE, Unidade, UnidadeSIE
 from rest_framework.test import APIClient
 
 from despesas import saldos, services
@@ -43,6 +43,47 @@ class TransactionApiTests(BaseRazao):
         self.assertEqual(len(response.data["lancamentos"]), 1)
         self.assertEqual(response.data["lancamentos"][0]["id_centro"], self.centro.pk)
         self.assertEqual(response.data["lancamentos"][0]["montante"], "500.00")
+
+    def test_balance_lists_import_new_sie_centers_and_units(self):
+        centro_sie = CentroSIE.objects.create(
+            nome_centro="Centro SIE",
+            sigla_centro="SIE-C",
+            cod_estruturado="SIE-C",
+        )
+        unidade_sie = UnidadeSIE.objects.create(
+            nome_unidade="Unidade SIE",
+            cod_estruturado="SIE-C.01",
+            centro_id=centro_sie.pk,
+            tipo_unidade=self.tipo_unidade,
+            situacao_unidade=self.situacao,
+        )
+        centers = self.api.get(reverse("despesas:centros-list"), {"ano_fiscal": 2026})
+        units = self.api.get(reverse("despesas:unidades-list"), {"ano_fiscal": 2026})
+
+        self.assertEqual(centers.status_code, 200, centers.data)
+        self.assertEqual(units.status_code, 200, units.data)
+        centro = Centro._base_manager.get(centro_sie=centro_sie)
+        unidade = Unidade._base_manager.get(unidade_sie=unidade_sie)
+        self.assertIn(
+            centro.pk,
+            {item["id_centro_interno"] for item in centers.data["data"]},
+        )
+        self.assertIn(
+            unidade.pk,
+            {item["id_unidade_interna"] for item in units.data["data"]},
+        )
+
+    def test_invalid_balance_query_does_not_import_sie_centers(self):
+        centro_sie = CentroSIE.objects.create(
+            nome_centro="Centro SIE",
+            sigla_centro="SIE-C",
+            cod_estruturado="SIE-C",
+        )
+
+        response = self.api.get(reverse("despesas:centros-list"))
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Centro._base_manager.filter(centro_sie=centro_sie).exists())
 
     def test_unit_and_center_balance_endpoints_separate_distribution_and_transfer(self):
         self.creditar(300)
