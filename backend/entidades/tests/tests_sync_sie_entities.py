@@ -155,6 +155,23 @@ class SyncSIEEntitiesCommandTestCase(TestCase):
         )
         self.assertIn("email_conflicts=1", stderr)
 
+    def test_skips_sie_phones_longer_than_the_internal_column(self):
+        TelefoneSIE.objects.create(
+            pessoa_sie=self.pessoa_sie,
+            telefone="12345678901234567",
+        )
+
+        stdout, stderr = self.run_command()
+
+        pessoa = Pessoa.objects.get(pessoa_sie=self.pessoa_sie)
+        self.assertEqual(pessoa.telefone_set.count(), 1)
+        self.assertEqual(
+            Telefone.objects.filter(telefone="12345678901234567").count(),
+            0,
+        )
+        self.assertIn("telefones adicionados 1", stdout)
+        self.assertIn("invalid_telefones=1", stderr)
+
     def test_reports_active_servers_without_a_person_in_sie(self):
         cargo = Cargo.objects.create(cargo="Analista")
         Servidor.objects.create(

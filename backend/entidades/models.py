@@ -443,7 +443,7 @@ class Telefone(models.Model):
     pessoa = models.ForeignKey(
         Pessoa, on_delete=models.DO_NOTHING, db_column="id_pessoa_interna"
     )
-    telefone = models.TextField(
+    telefone = models.CharField(
         max_length=16, unique=False, null=False, blank=False, db_column="telefone"
     )
     ativo = models.BooleanField(
