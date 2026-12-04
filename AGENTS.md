@@ -8,4 +8,4 @@ Arquivo de prompts para a IA não se perder no desenvolvimento do projeto.
 * As credenciais de acesso ao backend são:
     * Usuário: `00000000001`
     * Senha: `zecarioca`
-* Verifique o arquivo [DESENVOLVIMENTO.md](DESENVOLVIMENTO.md) para mais instruções.
+* Verifique o arquivo [DESENVOLVIMENTO.md](DESENVOLVIMENTO.md) para mais instruções. Rode testes e linters antes de terminar o desenvolvimento de uma funcionalidade.

@@ -673,7 +673,7 @@ class Lancamento(models.Model):
                 and self.estorna.natureza_id == self.natureza_id
                 and self.estorna.unidade_id == self.unidade_id
                 and self.estorna.finalidade_id == self.finalidade_id
-                and self.estorna.montante == -self.montante
+                and self.estorna.montante == -Decimal(self.montante)
             )
             if (
                 regra == "proibido"

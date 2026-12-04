@@ -364,7 +364,7 @@ class TransacaoReadSerializer(serializers.ModelSerializer):
             "documentos",
         ]
 
-    def get_id_operacao(self, obj):
+    def get_id_operacao(self, obj) -> int:
         return TRANSACAO_OPERACAO_IDS[obj.operacao]
 
 

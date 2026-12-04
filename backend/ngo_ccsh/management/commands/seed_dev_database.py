@@ -19,15 +19,15 @@ from entidades.models import (
     CentroSIE,
     Curso,
     Discente,
+    EmailSIE,
     Pessoa,
     PessoaSIE,
     Servidor,
     SituacaoUnidade,
+    TelefoneSIE,
     TipoUnidade,
     Unidade,
     UnidadeSIE,
-    EmailSIE,
-    TelefoneSIE,
 )
 from tqdm import tqdm
 
@@ -325,7 +325,9 @@ class Command(BaseCommand):
             ),
             (
                 "V_SIE_TELEFONES.csv",
-                lambda: self.load_model_csv(csv_path, "V_SIE_TELEFONES.csv", TelefoneSIE),
+                lambda: self.load_model_csv(
+                    csv_path, "V_SIE_TELEFONES.csv", TelefoneSIE
+                ),
             ),
             ("UNIDADES.csv", lambda: self.load_units(csv_path)[0]),
             ("NATUREZAS_FINALIDADES.csv", lambda: self.load_naturezas(csv_path)),

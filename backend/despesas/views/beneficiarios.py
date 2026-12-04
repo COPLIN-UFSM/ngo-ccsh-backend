@@ -517,9 +517,11 @@ class BeneficiarioViewSet(viewsets.GenericViewSet):
             key=lambda event: (
                 event["data"].isoformat()
                 if field == "data"
-                else event["tipo_beneficio"]
-                if field == "tipo_beneficio"
-                else event["valor"]
+                else (
+                    event["tipo_beneficio"]
+                    if field == "tipo_beneficio"
+                    else event["valor"]
+                )
             ),
             reverse=reverse,
         )
