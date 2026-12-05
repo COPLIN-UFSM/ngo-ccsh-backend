@@ -67,6 +67,39 @@ SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DEBUG", "False") == "True"
 
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {
+        "require_debug_false": {"()": "django.utils.log.RequireDebugFalse"},
+    },
+    "formatters": {
+        "request_errors": {
+            "format": "%(asctime)s %(levelname)s %(name)s: %(message)s",
+        },
+    },
+    "handlers": {
+        "console_errors": {
+            "class": "logging.StreamHandler",
+            "level": "ERROR",
+            "formatter": "request_errors",
+            "stream": "ext://sys.stderr",
+        },
+        "mail_admins": {
+            "class": "django.utils.log.AdminEmailHandler",
+            "level": "ERROR",
+            "filters": ["require_debug_false"],
+        },
+    },
+    "loggers": {
+        "django.request": {
+            "handlers": ["console_errors", "mail_admins"],
+            "level": "ERROR",
+            "propagate": False,
+        },
+    },
+}
+
 # Prefixo da URL sob o qual a aplicação é servida (ex.: atrás do nginx em /ngo-ccsh-backend).
 # Vazio significa sem prefixo.
 SCRIPT_PREFIX = os.getenv("SCRIPT_PREFIX", "/ngo-ccsh-backend").rstrip("/")
