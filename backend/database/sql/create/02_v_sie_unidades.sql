@@ -9,7 +9,7 @@ create view orcamento.V_SIE_UNIDADES as (
     from bee.NAV_UNIDADES
     where ID_CENTRO in (
         select id_centro_sie from orcamento.V_SIE_CENTROS
-    )
+    ) and NOME_UNIDADE is not null
 );
 
 comment on table orcamento.V_SIE_UNIDADES is 'Criada a partir de bee.nav_unidades.';
