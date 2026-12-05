@@ -114,6 +114,20 @@ def import_sie_contacts(pessoa, pessoa_sie, emails=None, telefones=None):
     return result
 
 
+def iterate_in_batches(queryset, batch_size):
+    """Pagina por pk sem manter um cursor aberto (o Db2 o invalida a cada commit)."""
+    last_pk = None
+    while True:
+        page = queryset.order_by("pk")
+        if last_pk is not None:
+            page = page.filter(pk__gt=last_pk)
+        batch = list(page[:batch_size])
+        if not batch:
+            return
+        yield from batch
+        last_pk = batch[-1].pk
+
+
 class ResolveFromSIEQuerySet(models.QuerySet):
     """
     Antes de filtrar, importa do SIE os registros que casam com o filtro e ainda não
@@ -180,10 +194,9 @@ class ResolveFromSIEManager(models.Manager.from_queryset(ResolveFromSIEQuerySet)
             return
 
         self.synchronize_sie_objects(
-            self.get_sie_queryset()
-            .filter(**sie_lookups)
-            .order_by("pk")
-            .iterator(chunk_size=SIE_IMPORT_BATCH_SIZE)
+            iterate_in_batches(
+                self.get_sie_queryset().filter(**sie_lookups), SIE_IMPORT_BATCH_SIZE
+            )
         )
 
     def _synchronization_conflict(self, sie_obj):
@@ -372,7 +385,7 @@ class ResolveFromSIEManager(models.Manager.from_queryset(ResolveFromSIEQuerySet)
             queryset = queryset.exclude(pk__in=linked_sie_ids)
 
         return self.synchronize_sie_objects(
-            queryset.order_by("pk").iterator(chunk_size=batch_size),
+            iterate_in_batches(queryset, batch_size),
             batch_size=batch_size,
             continue_on_conflict=continue_on_conflict,
         )
