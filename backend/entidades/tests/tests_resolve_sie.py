@@ -128,7 +128,7 @@ class ResolveFromSIETestCase(TestCase):
             cod_estruturado="SIE-C",
         )
         tipo_unidade = TipoUnidade.objects.create(tipo_unidade="Departamento")
-        situacao_unidade = SituacaoUnidade.objects.create(situacao_unidade="Ativa")
+        situacao_unidade = SituacaoUnidade.objects.create(situacao_unidade="Formal")
         unidade_sie = UnidadeSIE.objects.create(
             nome_unidade="Unidade SIE",
             cod_estruturado="SIE-C.01",

@@ -20,7 +20,7 @@ class UnidadeViewTestCase(BaseAuthenticatedUserTestCase):
         )
         self.tipo_unidade = TipoUnidade.objects.create(tipo_unidade="TOP")
         self.situacao_unidade = SituacaoUnidade.objects.create(
-            situacao_unidade="MUITO BOA"
+            situacao_unidade="Formal"
         )
         self.centro = Centro.objects.create(
             nome_centro="Curso X",
@@ -89,7 +89,7 @@ class UnidadeViewTestCase(BaseAuthenticatedUserTestCase):
                 "nome_unidade": "Departamento A,Departamento B",
                 "centro": "Curso X",
                 "tipo_unidade": "TOP",
-                "situacao_unidade": "MUITO BOA",
+                "situacao_unidade": "Formal",
             },
         )
 
@@ -181,7 +181,7 @@ class SingleUnidadeViewTestCase(BaseAuthenticatedUserTestCase):
         )
         self.tipo_unidade = TipoUnidade.objects.create(tipo_unidade="TOP")
         self.situacao_unidade = SituacaoUnidade.objects.create(
-            situacao_unidade="MUITO BOA"
+            situacao_unidade="Formal"
         )
         self.centro_sie = CentroSIE.objects.create(
             nome_centro="Curso X",
@@ -249,7 +249,7 @@ class SingleUnidadeViewTestCase(BaseAuthenticatedUserTestCase):
 class SituacaoUnidadeViewTestCase(BaseAuthenticatedUserTestCase):
     def setUp(self):
         self.situacao_unidade = SituacaoUnidade.objects.create(
-            situacao_unidade="MUITO BOA"
+            situacao_unidade="Formal"
         )
         self.url = reverse("entidades:situacoes_unidades-list")
         self.data = {"situacao_unidade": "Curso Legal"}
@@ -260,7 +260,7 @@ class SituacaoUnidadeViewTestCase(BaseAuthenticatedUserTestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(1, response.data["count"])
         self.assertEqual(
-            "MUITO BOA",
+            "Formal",
             response.data["data"][0]["situacao_unidade"],
         )
 
@@ -290,7 +290,7 @@ class SituacaoUnidadeViewTestCase(BaseAuthenticatedUserTestCase):
 class SingleSituacaoUnidadeViewTestCase(BaseAuthenticatedUserTestCase):
     def setUp(self):
         self.situacao_unidade = SituacaoUnidade.objects.create(
-            situacao_unidade="MUITO BOA"
+            situacao_unidade="Formal"
         )
 
         self.urlPrefix = "entidades:situacoes_unidades-detail"
@@ -301,7 +301,7 @@ class SingleSituacaoUnidadeViewTestCase(BaseAuthenticatedUserTestCase):
         self.authentication(self.user_data_adm)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["situacao_unidade"], "MUITO BOA")
+        self.assertEqual(response.data["situacao_unidade"], "Formal")
 
     def test_get_nonexistent_situacao_unidade(self):
         self.authentication(self.user_data_adm)

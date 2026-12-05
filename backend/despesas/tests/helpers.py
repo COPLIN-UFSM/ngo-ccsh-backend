@@ -34,7 +34,7 @@ class BaseRazao(TestCase):
             pessoa=pessoa_usuario,
         )
         self.tipo_unidade = TipoUnidade.objects.create(tipo_unidade="Departamento")
-        self.situacao = SituacaoUnidade.objects.create(situacao_unidade="Ativa")
+        self.situacao = SituacaoUnidade.objects.create(situacao_unidade="Formal")
 
         self.centro = Centro.objects.create(
             nome_centro="CCSH", sigla_centro="CCSH", cod_estruturado="11"

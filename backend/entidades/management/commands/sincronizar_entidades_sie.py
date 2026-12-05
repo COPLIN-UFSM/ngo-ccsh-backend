@@ -51,7 +51,8 @@ class Command(BaseCommand):
                 f"vinculados {counts['linked']}; "
                 f"atualizados {counts['updated']}; "
                 f"inalterados {counts['unchanged']}; "
-                f"conflitos {counts['conflicts']}"
+                f"conflitos {counts['conflicts']}; "
+                f"ignorados {counts['invalid_records']}"
             )
             if nome == "Pessoas":
                 resumo += (
@@ -61,7 +62,17 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS(f"{resumo}."))
 
             for detail in counts["conflict_details"]:
-                self.stderr.write(self.style.ERROR(detail))
+                self.stderr.write(self.style.ERROR(f"[{nome}] {detail}"))
+
+            if counts["invalid_records"]:
+                self.stderr.write(
+                    self.style.WARNING(
+                        f"[{nome}] {counts['invalid_records']} registro(s) do SIE "
+                        "ignorado(s) por dados inválidos:"
+                    )
+                )
+                for detail in counts["invalid_details"]:
+                    self.stderr.write(self.style.WARNING(f"[{nome}] {detail}"))
 
             contact_warnings = {
                 key: counts[key]

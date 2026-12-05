@@ -4,15 +4,27 @@ from itertools import islice
 
 from django.apps import apps
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, models, transaction
+from django.db import DatabaseError, IntegrityError, models, transaction
 
 logger = logging.getLogger(__name__)
 
 SIE_IMPORT_BATCH_SIZE = 500
 
+SITUACOES_UNIDADE_ATIVAS = (
+    "Formal",
+    "Informal",
+    "Interna",
+    "Nova",
+    "A Desativar",
+)
+
 
 class SIESynchronizationConflict(Exception):
     pass
+
+
+class SIEInvalidRecord(Exception):
+    """Registro do SIE com dados que não cabem no modelo interno; é ignorado."""
 
 
 def import_sie_contacts(pessoa, pessoa_sie, emails=None, telefones=None):
@@ -215,7 +227,21 @@ class ResolveFromSIEManager(models.Manager.from_queryset(ResolveFromSIEQuerySet)
             internal_obj.save(update_fields=changed_fields)
         return bool(changed_fields)
 
+    def _validate_sie_values(self, sie_obj):
+        """Rejeita valores maiores que o max_length da coluna interna."""
+        for field_name, value in self._sie_values(sie_obj).items():
+            if not isinstance(value, str):
+                continue
+            max_length = self.model._meta.get_field(field_name).max_length
+            if max_length is not None and len(value) > max_length:
+                raise SIEInvalidRecord(
+                    f"{self.sie_model.__name__} record {sie_obj.pk} ignored: "
+                    f"field '{field_name}' has {len(value)} characters "
+                    f"(maximum {max_length})."
+                )
+
     def synchronize_sie_object(self, sie_obj, batch_data=None):
+        self._validate_sie_values(sie_obj)
         try:
             with transaction.atomic():
                 internal_obj = self._find_by_sie_id(sie_obj)
@@ -267,6 +293,11 @@ class ResolveFromSIEManager(models.Manager.from_queryset(ResolveFromSIEQuerySet)
             raise
         except (IntegrityError, ValidationError) as error:
             raise self._synchronization_conflict(sie_obj) from error
+        except DatabaseError as error:
+            raise SIEInvalidRecord(
+                f"{self.sie_model.__name__} record {sie_obj.pk} ignored: "
+                f"database error: {error}"
+            ) from error
 
     def synchronize_sie_objects(
         self,
@@ -277,6 +308,7 @@ class ResolveFromSIEManager(models.Manager.from_queryset(ResolveFromSIEQuerySet)
     ):
         counts = Counter()
         conflict_details = []
+        invalid_details = []
         sie_iterator = iter(sie_objects)
 
         while True:
@@ -290,6 +322,11 @@ class ResolveFromSIEManager(models.Manager.from_queryset(ResolveFromSIEQuerySet)
                     status, related_counts = self.synchronize_sie_object(
                         sie_obj, batch_data.get(sie_obj.pk)
                     )
+                except SIEInvalidRecord as error:
+                    counts["invalid_records"] += 1
+                    invalid_details.append(str(error))
+                    logger.warning("%s", error)
+                    continue
                 except SIESynchronizationConflict as error:
                     counts["conflicts"] += 1
                     conflict_details.append(str(error))
@@ -308,6 +345,7 @@ class ResolveFromSIEManager(models.Manager.from_queryset(ResolveFromSIEQuerySet)
                 "updated",
                 "unchanged",
                 "conflicts",
+                "invalid_records",
                 "emails_created",
                 "email_conflicts",
                 "invalid_emails",
@@ -316,6 +354,7 @@ class ResolveFromSIEManager(models.Manager.from_queryset(ResolveFromSIEQuerySet)
             )
         }
         result["conflict_details"] = conflict_details
+        result["invalid_details"] = invalid_details
         return result
 
     def synchronize_sie_records(
@@ -413,6 +452,7 @@ class UnidadeManager(ResolveFromSIEManager):
         return (
             super()
             .get_sie_queryset()
+            .filter(situacao_unidade__situacao_unidade__in=SITUACOES_UNIDADE_ATIVAS)
             .select_related("centro", "tipo_unidade", "situacao_unidade")
         )
 

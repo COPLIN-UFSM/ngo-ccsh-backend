@@ -31,7 +31,9 @@ class SyncSIEEntitiesCommandTestCase(TestCase):
             cod_estruturado="SIE-C",
         )
         self.tipo_unidade = TipoUnidade.objects.create(tipo_unidade="Departamento")
-        self.situacao_unidade = SituacaoUnidade.objects.create(situacao_unidade="Ativa")
+        self.situacao_unidade = SituacaoUnidade.objects.create(
+            situacao_unidade="Formal"
+        )
         self.unidade_sie = UnidadeSIE.objects.create(
             nome_unidade="Unidade SIE",
             cod_estruturado="SIE-C.01",
@@ -171,6 +173,36 @@ class SyncSIEEntitiesCommandTestCase(TestCase):
         )
         self.assertIn("telefones adicionados 1", stdout)
         self.assertIn("invalid_telefones=1", stderr)
+
+    def test_skips_records_with_values_longer_than_the_internal_column(self):
+        PessoaSIE.objects.create(
+            nome_pessoa="Pessoa RG longo",
+            cpf="55555555555",
+            rg="123456789012345",
+        )
+
+        stdout, stderr = self.run_command()
+
+        self.assertTrue(Pessoa.objects.filter(pessoa_sie=self.pessoa_sie).exists())
+        self.assertFalse(Pessoa.objects.filter(cpf="55555555555").exists())
+        self.assertIn("ignorados 1", stdout)
+        self.assertIn("[Pessoas]", stderr)
+        self.assertIn("field 'rg' has 15 characters (maximum 11)", stderr)
+
+    def test_ignores_inactive_units(self):
+        extinta = SituacaoUnidade.objects.create(situacao_unidade="Extinta")
+        UnidadeSIE.objects.create(
+            nome_unidade="Unidade extinta",
+            cod_estruturado="SIE-C.02",
+            centro_id=self.centro_sie.pk,
+            tipo_unidade=self.tipo_unidade,
+            situacao_unidade=extinta,
+        )
+
+        self.run_command()
+
+        self.assertEqual(Unidade.objects.count(), 1)
+        self.assertFalse(Unidade.objects.filter(cod_estruturado="SIE-C.02").exists())
 
     def test_reports_active_servers_without_a_person_in_sie(self):
         cargo = Cargo.objects.create(cargo="Analista")
