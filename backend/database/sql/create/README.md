@@ -6,4 +6,18 @@ Execute-os manualmente no Db2, na ordem numerada dos arquivos, pois as tabelas p
 Os arquivos `*_v_sie_*.sql` criam as **views** do SIE (`v_sie_*`), alimentadas por dados do banco de dados 
 institucional da UFSM.  
 
-Os arquivos possuem apenas os comandos de criação de tabelas. Não execute estes `CREATE TABLE` sobre tabelas existentes.
+Os scripts descrevem a criação de tabelas e views. Não execute os comandos `CREATE TABLE` sobre tabelas existentes.
+
+## Contrato de nomes
+
+Os modelos Django definem os nomes canônicos por `Meta.db_table` e pelas colunas resolvidas em `field.column`
+(incluindo `db_column`). Os nomes dos objetos e das colunas em DDL são comparados sem diferenciar maiúsculas e
+minúsculas, conforme o comportamento dos identificadores Db2 não delimitados. Cada CSV de dados iniciais usa o nome
+da tabela no nome do arquivo e somente colunas existentes no modelo correspondente; campos gerados ou calculados
+podem ser omitidos.
+
+O teste `despesas.tests.test_schema` verifica o alinhamento de modelos, scripts SQL e CSVs. Execute com:
+
+```bash
+python backend\manage.py test despesas.tests.test_schema --settings=ngo_ccsh.test_settings
+```

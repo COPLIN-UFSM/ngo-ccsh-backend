@@ -7,7 +7,9 @@ create view orcamento.V_SIE_UNIDADES as (
         TIPO_UNIDADE_ITEM ID_TIPO_UNIDADE,
         SITUACAO_ITEM ID_SITUACAO_UNIDADE
     from bee.NAV_UNIDADES
-    where ID_CENTRO not in (121, 2021) -- poli e ctism (antigos e desativados)
+    where ID_CENTRO in (
+        select id_centro_sie from orcamento.V_SIE_CENTROS
+    )
 );
 
 comment on table orcamento.V_SIE_UNIDADES is 'Criada a partir de bee.nav_unidades.';

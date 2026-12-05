@@ -5,8 +5,7 @@ create view ORCAMENTO.V_SIE_CENTROS as (
         sigla_centro,
         strip(nome_centro) NOME_CENTRO
     from bee.NAV_CENTROS
-    where ID_CENTRO not in (121, 2021) -- poli e ctism (antigos)
+    where ID_CENTRO not in (121, 2021, 3202) -- poli e ctism (antigos), ipê amarelo (antigo)
 );
 
 comment on table ORCAMENTO.V_SIE_CENTROS is 'Gerada a partir de bee.NAV_CENTROS';
-

@@ -36,6 +36,11 @@ LEGACY_MOVEMENTS = {
     37: TipoMovimento.Codigo.REFORCO_EMPENHO,
     **{legacy_id: TipoMovimento.Codigo.DISTRIBUICAO for legacy_id in range(39, 45)},
 }
+LEGACY_FINALITY_TYPES = {
+    36: 1,
+    37: 1,
+    **{legacy_id: 3 for legacy_id in range(39, 45)},
+}
 
 
 def mapear_unidade_pai(rows):
@@ -149,11 +154,7 @@ class Command(BaseCommand):
                 )
 
             for unit_id, row in ready:
-                data = self.row_to_model_data(
-                    Unidade,
-                    row,
-                    ignored_columns=("pode_empenhar",),
-                )
+                data = self.row_to_model_data(Unidade, row)
                 data["unidade_pai_id"] = parent_ids[unit_id]
                 data.pop("id_unidade_interna")
                 Unidade._base_manager.update_or_create(pk=unit_id, defaults=data)
@@ -164,12 +165,12 @@ class Command(BaseCommand):
         )
 
     def load_naturezas(self, csv_path):
-        rows = self.read_csv(csv_path / "NATUREZAS_FINALIDADES.csv")
+        rows = self.read_csv(csv_path / "NATUREZAS.csv")
         for row in rows:
             Natureza.objects.update_or_create(
-                pk=int(row["ID_NATUREZA_FINALIDADE"]),
+                pk=int(row["ID_NATUREZA"]),
                 defaults={
-                    "nome": row["NATUREZA_FINALIDADE"],
+                    "nome": row["NOME"],
                     "ativo": self.convert_value(models.BooleanField(), row["ATIVO"]),
                 },
             )
@@ -181,7 +182,7 @@ class Command(BaseCommand):
             GrupoFinalidade.objects.update_or_create(
                 pk=int(row["ID_GRUPO_FINALIDADE"]),
                 defaults={
-                    "nome": row["GRUPO_FINALIDADE"],
+                    "nome": row["NOME"],
                     "ativo": self.convert_value(models.BooleanField(), row["ATIVO"]),
                 },
             )
@@ -192,36 +193,31 @@ class Command(BaseCommand):
         loaded = 0
         for row in rows:
             legacy_id = int(row["ID_FINALIDADE"])
-            legacy_type = int(row["ID_TIPO_FINALIDADE"])
-            if legacy_id in LEGACY_MOVEMENTS:
-                expected_type = LEGACY_MOVEMENTS[legacy_id]
-                if legacy_type != 1 and legacy_id in (36, 37):
+            legacy_type = LEGACY_FINALITY_TYPES.get(legacy_id, 2)
+            if legacy_type != 2:
+                movement = LEGACY_MOVEMENTS.get(legacy_id)
+                if movement is None:
                     raise CommandError(
-                        f"Finalidade legada {legacy_id} deveria ser reforço de empenho."
+                        f"A finalidade legada {legacy_id} tem tipo não mapeado "
+                        f"{legacy_type}."
                     )
-                if legacy_type != 3 and legacy_id >= 39:
-                    raise CommandError(
-                        f"Finalidade legada {legacy_id} deveria ser transferência."
-                    )
-                TipoMovimento.obter(expected_type)
+                TipoMovimento.obter(movement)
                 continue
 
-            if legacy_type != 2:
-                raise CommandError(
-                    f"A finalidade legada {legacy_id} tem tipo não mapeado {legacy_type}."
-                )
-            Natureza.objects.get(pk=int(row["ID_NATUREZA_FINALIDADE"]))
+            Natureza.objects.get(pk=int(row["ID_NATUREZA"]))
             grupo_id = row["ID_GRUPO_FINALIDADE"] or None
             if grupo_id:
                 GrupoFinalidade.objects.get(pk=int(grupo_id))
             Finalidade.objects.update_or_create(
                 pk=legacy_id,
                 defaults={
-                    "natureza_id": int(row["ID_NATUREZA_FINALIDADE"]),
+                    "natureza_id": int(row["ID_NATUREZA"]),
                     "grupo_id": int(grupo_id) if grupo_id else None,
-                    "nome": row["FINALIDADE"],
+                    "nome": row["NOME"],
                     "ativo": self.convert_value(models.BooleanField(), row["ATIVO"]),
-                    "permite_transporte": False,
+                    "permite_transporte": self.convert_value(
+                        models.BooleanField(), row["PERMITE_TRANSPORTE"]
+                    ),
                 },
             )
             loaded += 1
@@ -231,12 +227,13 @@ class Command(BaseCommand):
         rows = self.read_csv(csv_path / "TIPOS_DOCUMENTOS.csv")
         loaded = 0
         for row in rows:
-            if row["TIPO_DOCUMENTO"].strip().casefold() == "lista siafi":
+            if row["NOME"].strip().casefold() == "lista siafi":
                 continue
             TipoDocumento.objects.update_or_create(
                 pk=int(row["ID_TIPO_DOCUMENTO"]),
                 defaults={
-                    "nome": row["TIPO_DOCUMENTO"],
+                    "nome": row["NOME"],
+                    "tipo_dado": row["TIPO_DADO"],
                     "ativo": self.convert_value(models.BooleanField(), row["ATIVO"]),
                 },
             )
@@ -256,7 +253,7 @@ class Command(BaseCommand):
                     "obrigatorio": self.convert_value(
                         models.BooleanField(), row["OBRIGATORIO"]
                     ),
-                    "ativo": True,
+                    "ativo": self.convert_value(models.BooleanField(), row["ATIVO"]),
                 },
             )
             loaded += 1
@@ -330,7 +327,7 @@ class Command(BaseCommand):
                 ),
             ),
             ("UNIDADES.csv", lambda: self.load_units(csv_path)[0]),
-            ("NATUREZAS_FINALIDADES.csv", lambda: self.load_naturezas(csv_path)),
+            ("NATUREZAS.csv", lambda: self.load_naturezas(csv_path)),
             ("GRUPOS_FINALIDADES.csv", lambda: self.load_grupos(csv_path)),
             ("FINALIDADES.csv", lambda: self.load_finalidades(csv_path)),
             ("TIPOS_DOCUMENTOS.csv", lambda: self.load_document_types(csv_path)),
