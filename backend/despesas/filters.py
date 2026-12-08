@@ -3,6 +3,7 @@ from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from django_filters import (
     BaseInFilter,
+    BooleanFilter,
     CharFilter,
     DateTimeFilter,
     FilterSet,
@@ -157,7 +158,13 @@ class TipoDocumentoFilterSet(ActiveFilterSet):
 
 class EmpenhoFilterSet(ActiveFilterSet):
     id_empenho = NumberFilter(field_name="id_empenho")
-    numero_empenho = CharFilter(field_name="numero_empenho", lookup_expr="icontains")
+    numero_empenho_sie = CharFilter(
+        field_name="numero_empenho_sie", lookup_expr="icontains"
+    )
+    numero_empenho_siafi = CharFilter(
+        field_name="numero_empenho_siafi", lookup_expr="icontains"
+    )
+    is_ficticio = BooleanFilter(field_name="is_ficticio")
     centro = NumberFilter(field_name="centro_id")
     ano_fiscal = NumberFilter(field_name="ano_fiscal")
     natureza = NumberFilter(field_name="natureza_id")

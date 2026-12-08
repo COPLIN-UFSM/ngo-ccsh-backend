@@ -249,11 +249,20 @@ class Empenho(models.Model):
 
     ``empenho_origem`` liga o empenho de um ano ao do ano anterior de cujo saldo ele
     partiu (regra 16).
+
+    ``numero_empenho_sie`` é o número gerado pelo SIE (obrigatório e anterior ao
+    SIAFI). ``numero_empenho_siafi`` e ``numero_processo_pen`` são opcionais.
+    ``is_ficticio`` marca empenhos que não existem de fato no SIAFI (ex.:
+    almoxarifado), criados só para amarrar despesas.
     """
 
     id_empenho = models.AutoField(primary_key=True, db_column="id_empenho")
-    numero_empenho = models.CharField(max_length=32)
-    numero_pen = models.CharField(max_length=32, unique=True, null=True, blank=True)
+    numero_empenho_sie = models.CharField(max_length=32)
+    numero_empenho_siafi = models.CharField(max_length=32, null=True, blank=True)
+    numero_processo_pen = models.CharField(
+        max_length=32, unique=True, null=True, blank=True
+    )
+    is_ficticio = models.BooleanField(default=False)
     centro = models.ForeignKey(
         "entidades.Centro",
         on_delete=models.PROTECT,
@@ -291,12 +300,12 @@ class Empenho(models.Model):
         db_table = "empenhos"
         constraints = [
             models.UniqueConstraint(
-                fields=["ano_fiscal", "numero_empenho"], name="uk_empenho_ano_numero"
+                fields=["ano_fiscal", "numero_empenho_sie"], name="uk_empenho_ano_numero"
             )
         ]
 
     def __str__(self) -> str:
-        return f"{self.numero_empenho}/{self.ano_fiscal}"
+        return f"{self.numero_empenho_sie}/{self.ano_fiscal}"
 
     def clean(self):
         if self.finalidade_id and self.natureza_id:

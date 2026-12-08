@@ -607,6 +607,28 @@ class TransactionApiTests(BaseRazao):
         self.assertEqual(len(expanded_centers.data["data"]), 13)
         self.assertEqual(len(expanded_center_queries), len(center_queries))
 
+    def test_create_empenho_ficticio_is_idempotent(self):
+        url = reverse("despesas:empenhos-ficticio")
+        payload = {
+            "id_centro": self.centro.pk,
+            "id_finalidade": self.bolsa2a.pk,
+            "ano_fiscal": 2026,
+        }
+
+        first = self.api.post(url, payload, format="json")
+        second = self.api.post(url, payload, format="json")
+
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(second.status_code, 200, second.data)
+        self.assertEqual(first.data["id_empenho"], second.data["id_empenho"])
+        self.assertTrue(first.data["is_ficticio"])
+        self.assertEqual(
+            first.data["numero_empenho_sie"],
+            f"FAKE_{self.bolsa2a.pk:02d}_{self.centro.pk:02d}_2026",
+        )
+        self.assertIsNone(first.data["numero_empenho_siafi"])
+        self.assertEqual(first.data["id_natureza"], self.bolsa2a.natureza_id)
+
     def test_empenho_list_uses_aggregates_without_per_row_queries(self):
         self.creditar(1000)
         empenho = self.novo_empenho("001", self.bolsa2a)

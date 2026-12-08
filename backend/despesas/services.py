@@ -250,18 +250,18 @@ def _verificar_invariantes(lancamentos: Sequence[Lancamento]) -> None:
     }
     for centro_id, ano, natureza_id in chaves:
         total = saldos.total_centro(centro_id, ano, natureza_id)
-        contexto = f"(centro {centro_id}, ano {ano}, natureza {natureza_id})"
+        # contexto = f"(centro {centro_id}, ano {ano}, natureza {natureza_id})"
         if total < 0:
             raise SaldoInsuficiente(
-                f"O centro ficaria com recurso negativo {contexto}."
+                f"O centro ficaria com recurso negativo!"
             )
         if saldos.empenhado_centro(centro_id, ano, natureza_id) > total:
             raise SaldoInsuficiente(
-                f"Não há recurso livre suficiente para empenhar {contexto}."
+                f"Não há recurso livre suficiente para empenhar!"
             )
         if saldos.distribuido_centro(centro_id, ano, natureza_id) > total:
             raise SaldoInsuficiente(
-                f"O centro não tem recurso suficiente para distribuir {contexto}."
+                f"O centro não tem recurso suficiente para distribuir!"
             )
 
     for empenho in {item.empenho for item in lancamentos if item.empenho_id}:
@@ -358,6 +358,30 @@ def _gravar(
             transacao=transacao, tipo_documento=tipo, ordem=ordem, valor=valor
         )
     return transacao
+
+
+def numero_empenho_ficticio(centro: Centro, finalidade: Finalidade, ano_fiscal: int):
+    return f"FAKE_{finalidade.pk:02d}_{centro.pk:02d}_{ano_fiscal}"
+
+
+def obter_ou_criar_empenho_ficticio(
+    centro: Centro, finalidade: Finalidade, ano_fiscal: int
+) -> tuple[Empenho, bool]:
+    """
+    Empenho que não existe no SIAFI (ex.: almoxarifado), usado só para amarrar
+    despesas. É único por (centro, finalidade, ano fiscal): se já existe, é reaproveitado.
+    """
+    empenho, criado = Empenho.objects.get_or_create(
+        ano_fiscal=ano_fiscal,
+        numero_empenho_sie=numero_empenho_ficticio(centro, finalidade, ano_fiscal),
+        defaults={
+            "centro": centro,
+            "natureza": finalidade.natureza,
+            "finalidade": finalidade,
+            "is_ficticio": True,
+        },
+    )
+    return empenho, criado
 
 
 # ---------------------------------------------------------------------------

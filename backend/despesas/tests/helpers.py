@@ -75,7 +75,7 @@ class BaseRazao(TestCase):
 
     def novo_empenho(self, numero, finalidade, ano=2026, natureza=None, **kw):
         return Empenho.objects.create(
-            numero_empenho=numero,
+            numero_empenho_sie=numero,
             centro=self.centro,
             ano_fiscal=ano,
             natureza=natureza or finalidade.natureza,

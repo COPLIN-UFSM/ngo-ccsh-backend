@@ -1,12 +1,16 @@
+from despesas import services
 from despesas.filters import EmpenhoFilterSet
 from despesas.models import ZERO, Empenho, Lancamento, ParcelaBolsa
-from despesas.serializers import EmpenhoSerializer
+from despesas.serializers import EmpenhoFicticioSerializer, EmpenhoSerializer
 from despesas.views.ativoUtil import AtivoListDefaultMixin
 from django.db.models import DecimalField, OuterRef, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import viewsets
+from drf_spectacular.utils import extend_schema
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
 from rest_framework.filters import OrderingFilter
+from rest_framework.response import Response
 
 
 class EmpenhoViewSet(AtivoListDefaultMixin, viewsets.ModelViewSet):
@@ -16,9 +20,32 @@ class EmpenhoViewSet(AtivoListDefaultMixin, viewsets.ModelViewSet):
     serializer_class = EmpenhoSerializer
     filter_backends = (DjangoFilterBackend, OrderingFilter)
     filterset_class = EmpenhoFilterSet
-    ordering_fields = ["id_empenho", "numero_empenho", "ano_fiscal"]
-    ordering = ["-ano_fiscal", "numero_empenho"]
+    ordering_fields = [
+        "id_empenho",
+        "numero_empenho_sie",
+        "numero_empenho_siafi",
+        "ano_fiscal",
+    ]
+    ordering = ["-ano_fiscal", "numero_empenho_sie"]
     http_method_names = ["get", "post", "patch", "delete"]
+
+    @extend_schema(
+        request=EmpenhoFicticioSerializer,
+        responses={200: EmpenhoSerializer, 201: EmpenhoSerializer},
+    )
+    @action(detail=False, methods=["post"], url_path="ficticio")
+    def ficticio(self, request):
+        serializer = EmpenhoFicticioSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        empenho, criado = services.obter_ou_criar_empenho_ficticio(
+            data["centro"], data["finalidade"], data["ano_fiscal"]
+        )
+        empenho = self.get_queryset().get(pk=empenho.pk)
+        return Response(
+            self.get_serializer(empenho).data,
+            status=status.HTTP_201_CREATED if criado else status.HTTP_200_OK,
+        )
 
     def get_queryset(self):
         decimal_field = DecimalField(max_digits=15, decimal_places=2)

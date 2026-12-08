@@ -74,7 +74,7 @@ class TestFechamento(BaseRazao):
 
     def test_nao_transporta_finalidade_que_nao_permite(self):
         e2_2027 = Empenho(
-            numero_empenho="002",
+            numero_empenho_sie="002",
             centro=self.centro,
             ano_fiscal=2027,
             natureza=self.custeio,

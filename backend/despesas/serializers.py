@@ -197,8 +197,10 @@ class EmpenhoSerializer(serializers.ModelSerializer):
         model = Empenho
         fields = [
             "id_empenho",
-            "numero_empenho",
-            "numero_pen",
+            "numero_empenho_sie",
+            "numero_empenho_siafi",
+            "numero_processo_pen",
+            "is_ficticio",
             "id_centro",
             "centro",
             "ano_fiscal",
@@ -239,6 +241,16 @@ class EmpenhoSerializer(serializers.ModelSerializer):
             falta = obj.previsto_agregado - obj.saldo_agregado
             return falta if falta > ZERO else ZERO
         return saldos.a_complementar(obj)
+
+
+class EmpenhoFicticioSerializer(serializers.Serializer):
+    id_centro = serializers.PrimaryKeyRelatedField(
+        queryset=Centro.objects.all(), source="centro"
+    )
+    id_finalidade = serializers.PrimaryKeyRelatedField(
+        queryset=Finalidade.objects.all(), source="finalidade"
+    )
+    ano_fiscal = serializers.IntegerField(min_value=1, max_value=65535)
 
 
 class LancamentoSerializer(serializers.ModelSerializer):

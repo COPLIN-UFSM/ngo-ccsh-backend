@@ -111,6 +111,33 @@ class UnidadeViewTestCase(BaseAuthenticatedUserTestCase):
             self.unidade.id_unidade_interna,
         )
 
+    def test_units_can_be_filtered_by_center_id(self):
+        outro_centro = Centro.objects.create(
+            nome_centro="Outro Centro",
+            sigla_centro="OTHER",
+            cod_estruturado="OTHER",
+        )
+        Unidade.objects.create(
+            nome_unidade="Departamento B",
+            cod_estruturado="DEPTO2",
+            centro=outro_centro,
+            tipo_unidade=self.tipo_unidade,
+            situacao_unidade=self.situacao_unidade,
+        )
+        self.authentication(self.user_data_adm)
+
+        response = self.client.get(
+            self.url,
+            {"id_centro": self.centro.id_centro_interno},
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(
+            response.data["data"][0]["id_unidade_interna"],
+            self.unidade.id_unidade_interna,
+        )
+
     def test_units_can_be_filtered_by_multiple_internal_ids(self):
         outra_unidade = Unidade.objects.create(
             nome_unidade="Departamento B",

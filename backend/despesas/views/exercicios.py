@@ -32,7 +32,7 @@ def _serialize_pendencias(result):
         "empenhos": [
             {
                 "id_empenho": empenho.pk,
-                "numero_empenho": empenho.numero_empenho,
+                "numero_empenho_sie": empenho.numero_empenho_sie,
                 "saldo": str(saldo),
             }
             for empenho, saldo in result["empenhos"]
