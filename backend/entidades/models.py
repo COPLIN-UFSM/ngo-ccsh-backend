@@ -239,20 +239,20 @@ class Curso(models.Model):
         db_column="id_centro_sie",
         db_constraint=False,
     )
-    nome_curso = models.TextField(
+    nome_curso = models.CharField(
         max_length=256, unique=False, null=False, blank=False, db_column="nome_curso"
     )
-    nivel_curso = models.TextField(
+    nivel_curso = models.CharField(
         max_length=256, unique=False, null=False, blank=False, db_column="nivel_curso"
     )
-    modalidade_curso = models.TextField(
+    modalidade_curso = models.CharField(
         max_length=256,
         unique=False,
         null=False,
         blank=False,
         db_column="modalidade_curso",
     )
-    classificacao_curso = models.TextField(
+    classificacao_curso = models.CharField(
         max_length=256,
         unique=False,
         null=False,
@@ -267,7 +267,7 @@ class Curso(models.Model):
 
 class Cargo(models.Model):
     id_cargo = models.AutoField(primary_key=True, db_column="id_cargo")
-    cargo = models.TextField(
+    cargo = models.CharField(
         max_length=256, unique=False, null=False, blank=False, db_column="cargo"
     )
 
@@ -281,13 +281,13 @@ class Cargo(models.Model):
 
 class PessoaSIE(models.Model):
     id_pessoa_sie = models.AutoField(primary_key=True, db_column="id_pessoa_sie")
-    nome_pessoa = models.TextField(
+    nome_pessoa = models.CharField(
         max_length=256, unique=False, null=False, blank=False, db_column="nome_pessoa"
     )
-    cpf = models.TextField(
+    cpf = models.CharField(
         max_length=11, unique=False, null=False, blank=False, db_column="cpf"
     )
-    rg = models.TextField(
+    rg = models.CharField(
         max_length=11, unique=False, null=False, blank=False, db_column="rg"
     )
 
@@ -319,7 +319,7 @@ class TelefoneSIE(models.Model):
         db_constraint=False,
         db_column="id_pessoa_sie",
     )
-    telefone = models.TextField(max_length=16, db_column="telefone")
+    telefone = models.CharField(max_length=16, db_column="telefone")
 
     class Meta:
         managed = False
@@ -346,13 +346,13 @@ class Pessoa(models.Model):
         db_constraint=False,
         db_column="id_pessoa_sie",
     )
-    nome_pessoa = models.TextField(
+    nome_pessoa = models.CharField(
         max_length=256, unique=False, null=False, blank=False, db_column="nome_pessoa"
     )
-    cpf = models.TextField(
+    cpf = models.CharField(
         max_length=11, unique=True, null=False, blank=False, db_column="cpf"
     )
-    rg = models.TextField(
+    rg = models.CharField(
         max_length=11, unique=True, null=False, blank=False, db_column="rg"
     )
 
@@ -378,7 +378,7 @@ class Discente(models.Model):
         db_column="id_pessoa_sie",
         db_constraint=False,
     )
-    matricula = models.TextField(
+    matricula = models.CharField(
         max_length=32, unique=True, null=False, blank=False, db_column="matricula"
     )
     curso = models.ForeignKey(
@@ -405,7 +405,7 @@ class Servidor(models.Model):
         db_column="id_pessoa_sie",
         db_constraint=False,
     )
-    matricula = models.TextField(
+    matricula = models.CharField(
         max_length=32, unique=True, null=False, blank=False, db_column="matricula"
     )
     cargo = models.ForeignKey(

@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from despesas.filters import TransacaoFilterSet
-from despesas.models import TipoMovimento, Transacao
+from despesas.models import Lancamento, TipoMovimento, Transacao
 from despesas.serializers import (
     OperationTransacaoDataSerializer,
     TipoMovimentoSerializer,
@@ -9,7 +9,7 @@ from despesas.serializers import (
     TransacaoOperationSerializer,
     TransacaoReadSerializer,
 )
-from django.db.models import DecimalField, Sum, Value
+from django.db.models import DecimalField, OuterRef, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import status, viewsets
@@ -18,6 +18,15 @@ from rest_framework.filters import OrderingFilter
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+decimal_field = DecimalField(max_digits=15, decimal_places=2)
+montantes_por_transacao = (
+    Lancamento.objects.filter(transacao_id=OuterRef("pk"))
+    .order_by()
+    .values("transacao_id")
+    .annotate(total=Sum("montante"))
+    .values("total")
+)
+
 
 class TransacoesViewSet(viewsets.ModelViewSet):
     queryset = (
@@ -25,9 +34,9 @@ class TransacoesViewSet(viewsets.ModelViewSet):
         .prefetch_related("lancamentos", "documentos")
         .annotate(
             montante=Coalesce(
-                Sum("lancamentos__montante"),
-                Value(Decimal("0.00")),
-                output_field=DecimalField(max_digits=15, decimal_places=2),
+                Subquery(montantes_por_transacao, output_field=decimal_field),
+                Value(Decimal("0.00"), output_field=decimal_field),
+                output_field=decimal_field,
             )
         )
     )

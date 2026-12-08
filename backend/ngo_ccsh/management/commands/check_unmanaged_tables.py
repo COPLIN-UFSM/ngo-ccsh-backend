@@ -2,9 +2,31 @@ from django.apps import apps
 from django.core.management.base import BaseCommand
 from django.db import connections
 
+FIELD_TYPE_ALIASES = {
+    "AutoField": "IntegerField",
+    "BigAutoField": "BigIntegerField",
+    "EmailField": "CharField",
+    "PositiveBigIntegerField": "BigIntegerField",
+    "PositiveIntegerField": "IntegerField",
+    "PositiveSmallIntegerField": "IntegerField",
+    "SlugField": "CharField",
+    "SmallAutoField": "IntegerField",
+    "URLField": "CharField",
+}
+
+
+def normalize_field_type(field_type):
+    return FIELD_TYPE_ALIASES.get(field_type, field_type)
+
+
+def expected_field_type(field):
+    while field.is_relation:
+        field = field.target_field
+    return normalize_field_type(field.get_internal_type())
+
 
 class Command(BaseCommand):
-    help = "Compara modelos do Django com as tabelas do banco de dados."
+    help = "Compara tabelas, colunas e tipos do banco com os modelos Django."
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -51,20 +73,37 @@ class Command(BaseCommand):
                     cursor, actual_table
                 )
 
+                db_column_info = {
+                    column.name.casefold(): column for column in description
+                }
                 db_columns = {
-                    column.name.casefold(): column.name for column in description
+                    key: column.name for key, column in db_column_info.items()
                 }
 
-                model_columns = {
-                    field.column.casefold(): field.column
+                model_fields = {
+                    field.column.casefold(): field
                     for field in meta.concrete_fields
                     if field.column
+                }
+                model_columns = {
+                    key: field.column for key, field in model_fields.items()
                 }
 
                 missing_in_db = model_columns.keys() - db_columns.keys()
                 missing_in_model = db_columns.keys() - model_columns.keys()
+                type_mismatches = {}
+                for column in model_fields.keys() & db_column_info.keys():
+                    description = db_column_info[column]
+                    database_type = normalize_field_type(
+                        connection.introspection.get_field_type(
+                            description.type_code, description
+                        )
+                    )
+                    model_type = expected_field_type(model_fields[column])
+                    if database_type != model_type:
+                        type_mismatches[column] = (database_type, model_type)
 
-                if not missing_in_db and not missing_in_model:
+                if not missing_in_db and not missing_in_model and not type_mismatches:
                     self.stdout.write(f"[OK] {meta.label}")
                 else:
                     self.stdout.write(meta.label)
@@ -80,5 +119,15 @@ class Command(BaseCommand):
                         self.stdout.write(
                             self.style.WARNING(
                                 f"  [ERRO] Campo ausente no modelo do Django: {db_columns[column]}"
+                            )
+                        )
+
+                    for column in sorted(type_mismatches):
+                        database_type, model_type = type_mismatches[column]
+                        self.stdout.write(
+                            self.style.ERROR(
+                                f"  [ERRO] Tipo incompatível na coluna "
+                                f"{model_columns[column]}: banco={database_type}, "
+                                f"modelo={model_type}"
                             )
                         )

@@ -55,6 +55,22 @@ class IdFilterApiTests(BaseRazao):
         self.assertEqual(unknown_operation.status_code, 200, unknown_operation.data)
         self.assertEqual(unknown_operation.data["count"], 0)
 
+    def test_transactions_can_be_filtered_by_aggregated_amount(self):
+        lower_amount = self.creditar(100)
+        higher_amount = self.creditar(200)
+
+        response = self.api.get(
+            reverse("despesas:transacoes-list"), {"montante_min": "150"}
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(
+            {item["id_transacao"] for item in response.data["data"]},
+            {higher_amount.pk},
+        )
+        self.assertNotEqual(lower_amount.pk, higher_amount.pk)
+
     def test_lancamento_serializer_and_filters_use_ids(self):
         credit = self.creditar(500)
         credit_line = credit.lancamentos.get()

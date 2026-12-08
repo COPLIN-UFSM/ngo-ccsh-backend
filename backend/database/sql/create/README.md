@@ -21,3 +21,13 @@ O teste `despesas.tests.test_schema` verifica o alinhamento de modelos, scripts 
 ```bash
 python backend\manage.py test despesas.tests.test_schema --settings=ngo_ccsh.test_settings
 ```
+
+Para inspecionar o banco já configurado, execute:
+
+```bash
+python backend\manage.py check_unmanaged_tables
+```
+
+O comando compara tabelas/views, colunas e tipos de campo reconhecidos pelo backend de banco de dados. Por padrão,
+verifica apenas modelos não gerenciados; use `--all` para incluir os gerenciados. A comparação de tipos não valida
+comprimentos, precisão ou constraints.
