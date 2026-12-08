@@ -53,6 +53,35 @@ class PessoaViewTestCase(BaseAuthenticatedUserTestCase):
             response.data["data"],
         )
 
+    def test_get_pessoa_by_exact_cpf(self):
+        from entidades.models import Pessoa
+
+        self.authentication(self.user_data_adm)
+        pessoa_externa = Pessoa.objects.create(
+            nome_pessoa="Pessoa Externa",
+            rg="12345678901",
+            cpf="12345678901",
+        )
+
+        response = self.client.get(self.url, {"cpf": pessoa_externa.cpf})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(
+            response.data["data"][0]["id_pessoa_interna"],
+            pessoa_externa.id_pessoa_interna,
+        )
+        self.assertEqual(response.data["data"][0]["cpf"], pessoa_externa.cpf)
+
+    def test_get_pessoa_by_partial_cpf_returns_empty(self):
+        self.authentication(self.user_data_adm)
+
+        response = self.client.get(self.url, {"cpf": self.pessoa.cpf[:-1]})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], 0)
+        self.assertEqual(response.data["data"], [])
+
     def test_create_pessoa_registered_in_sie(self):
         self.authentication(self.user_data_adm)
         response = self.client.post(self.url, data=self.pessoa_data, format="json")

@@ -95,3 +95,11 @@ class ServidorFilterSet(FilterSet):
     class Meta:
         model = Servidor
         fields = []
+
+
+class PessoaFilterSet(FilterSet):
+    cpf = CharFilter(field_name="cpf", lookup_expr="exact")
+
+    class Meta:
+        model = Pessoa
+        fields = []

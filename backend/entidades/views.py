@@ -5,7 +5,7 @@ from rest_framework.filters import SearchFilter
 from rest_framework.response import Response
 from utils.filters import AliasOrderingFilter
 
-from entidades.filters import ServidorFilterSet, UnidadeFilterSet
+from entidades.filters import PessoaFilterSet, ServidorFilterSet, UnidadeFilterSet
 from entidades.models import (
     Centro,
     Curso,
@@ -145,6 +145,8 @@ class PessoaViewSet(_SIESyncListMixin, viewsets.ModelViewSet):
     )
     serializer_class = PessoaSerializer
     http_method_names = ["get", "post", "patch"]
+    filter_backends = (DjangoFilterBackend,)
+    filterset_class = PessoaFilterSet
 
     def partial_update(self, request, *args, **kwargs):
         pessoa = self.get_object()
