@@ -252,16 +252,12 @@ def _verificar_invariantes(lancamentos: Sequence[Lancamento]) -> None:
         total = saldos.total_centro(centro_id, ano, natureza_id)
         # contexto = f"(centro {centro_id}, ano {ano}, natureza {natureza_id})"
         if total < 0:
-            raise SaldoInsuficiente(
-                f"O centro ficaria com recurso negativo!"
-            )
+            raise SaldoInsuficiente("O centro ficaria com recurso negativo!")
         if saldos.empenhado_centro(centro_id, ano, natureza_id) > total:
-            raise SaldoInsuficiente(
-                f"Não há recurso livre suficiente para empenhar!"
-            )
+            raise SaldoInsuficiente("Não há recurso livre suficiente para empenhar!")
         if saldos.distribuido_centro(centro_id, ano, natureza_id) > total:
             raise SaldoInsuficiente(
-                f"O centro não tem recurso suficiente para distribuir!"
+                "O centro não tem recurso suficiente para distribuir!"
             )
 
     for empenho in {item.empenho for item in lancamentos if item.empenho_id}:

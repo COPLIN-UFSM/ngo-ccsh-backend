@@ -52,17 +52,13 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q, Sum
 from entidades.models import Discente, Servidor
-
-try:  # django-simple-history é opcional
-    from simple_history.models import HistoricalRecords
-except ImportError:  # pragma: no cover
-    HistoricalRecords = None
+from simple_history.models import HistoricalRecords
 
 ZERO = Decimal("0.00")
 
 
 def _historico():
-    return HistoricalRecords() if HistoricalRecords is not None else None
+    return HistoricalRecords()
 
 
 class ImutavelError(Exception):
@@ -300,7 +296,8 @@ class Empenho(models.Model):
         db_table = "empenhos"
         constraints = [
             models.UniqueConstraint(
-                fields=["ano_fiscal", "numero_empenho_sie"], name="uk_empenho_ano_numero"
+                fields=["ano_fiscal", "numero_empenho_sie"],
+                name="uk_empenho_ano_numero",
             )
         ]
 

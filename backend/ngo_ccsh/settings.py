@@ -118,6 +118,7 @@ INSTALLED_APPS = [
     "drf_spectacular",  # para gerar documentação da API
     "django_extensions",  # para gerar diagramas do banco de dados
     "django_filters",  # para filtros em APIs
+    "simple_history",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
