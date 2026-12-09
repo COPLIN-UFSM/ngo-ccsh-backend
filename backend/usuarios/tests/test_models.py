@@ -12,6 +12,7 @@ class CreateTestUsers(BaseServidorTestCase):
             ativo=True,
         )
         self.assertTrue(self.usuario_ativo.ativo)
+        self.assertTrue(self.usuario_ativo.is_active)
 
     def test_create_user_valid_cpf_format_with_mask(self):
         user = Usuario.objects.create_user(
@@ -54,6 +55,7 @@ class CreateTestUsers(BaseServidorTestCase):
             ativo=False,
         )
         self.assertFalse(user.ativo)
+        self.assertFalse(user.is_active)
 
     def test_create_user_missing_cpf(self):
         with self.assertRaises(ValueError) as context:

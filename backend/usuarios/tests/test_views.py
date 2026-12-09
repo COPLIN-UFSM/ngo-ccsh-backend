@@ -1,4 +1,4 @@
-from autenticacao.services import create_token_with_allow_password_change
+from django.contrib.auth.tokens import default_token_generator
 from django.urls import reverse
 from entidades.models import Cargo, Pessoa, PessoaSIE, Servidor
 from rest_framework import status
@@ -106,10 +106,6 @@ class UserTestCase(APITestCase):
 
     def authenticate(self, user):
         token = str(RefreshToken.for_user(user).access_token)
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
-
-    def authenticate_with_reset_password_token(self, user):
-        token = create_token_with_allow_password_change(user=user)
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
 
 
@@ -271,6 +267,24 @@ class UserDetailsViewTestCase(UserTestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
+    def test_regular_user_cannot_change_own_cpf(self):
+        self.authenticate(self.user_regular)
+        response = self.client.patch(
+            self.url(self.user_regular.id),
+            data={"cpf": self.servidor_4.pessoa.cpf},
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_admin_can_change_another_users_cpf(self):
+        self.authenticate(self.user_admin)
+        response = self.client.patch(
+            self.url(self.user_regular.id),
+            data={"cpf": self.servidor_4.pessoa.cpf},
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user_regular.refresh_from_db()
+        self.assertEqual(self.user_regular.cpf, self.servidor_4.pessoa.cpf)
+
     def test_update_regular_user_tries_to_grant_themselves_admin_privilege(self):
         self.authenticate(user=self.user_regular)
         response = self.client.patch(
@@ -341,6 +355,7 @@ class ChangePasswordViewTestCase(UserTestCase):
         super().setUp()
         self.url = lambda x: reverse("usuarios:change_password", kwargs={"id": x})
         self.new_password = {
+            "senha_atual": "1234",
             "senha": "spider_man",
             "senha2": "spider_man",
         }
@@ -388,6 +403,38 @@ class ChangePasswordViewTestCase(UserTestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_change_self_password_requires_current_password(self):
+        self.authenticate(self.user_regular)
+        response = self.client.patch(
+            self.url(self.user_regular.id),
+            data={
+                "senha": self.new_password["senha"],
+                "senha2": self.new_password["senha2"],
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_change_self_password_rejects_incorrect_current_password(self):
+        self.authenticate(self.user_regular)
+        response = self.client.patch(
+            self.url(self.user_regular.id),
+            data={
+                **self.new_password,
+                "senha_atual": "incorrect",
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_change_self_password_accepts_correct_current_password(self):
+        self.authenticate(self.user_regular)
+        response = self.client.patch(
+            self.url(self.user_regular.id),
+            data=self.new_password,
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.user_regular.refresh_from_db()
+        self.assertTrue(self.user_regular.check_password(self.new_password["senha"]))
+
         response = self.client.patch(
             self.url(self.user_regular.id), data={"password2": "1s231321"}
         )
@@ -413,8 +460,9 @@ class ChangePasswordViewTestCase(UserTestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
-    def test_change_password_with_reset_token(self):
-        self.authenticate_with_reset_password_token(self.user_regular)
+    def test_password_reset_token_cannot_authenticate_password_change(self):
+        token = default_token_generator.make_token(self.user_regular)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
         response = self.client.patch(
             self.url(self.user_regular.id),
             data={
@@ -422,4 +470,4 @@ class ChangePasswordViewTestCase(UserTestCase):
                 "senha2": self.new_password["senha2"],
             },
         )
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)

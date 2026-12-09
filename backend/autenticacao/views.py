@@ -1,12 +1,22 @@
 from datetime import datetime
 
 from django.contrib.auth import authenticate
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.tokens import default_token_generator
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.utils.encoding import force_str
+from django.utils.http import urlsafe_base64_decode
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.views import TokenRefreshView
 from usuarios.models import Usuario
 
 from autenticacao.serializers import (
@@ -14,12 +24,16 @@ from autenticacao.serializers import (
     EmailRequestSerializer,
     LoginRequestSerializer,
     LoginResponseSerializer,
+    PasswordResetConfirmSerializer,
 )
 from autenticacao.services import trigger_password_reset_flow
 
 
 class LoginView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
 
     @extend_schema(
         summary="Login",
@@ -38,6 +52,7 @@ class LoginView(APIView):
                 response=DetailResponseSerializer,
                 description="Credenciais inválidas ou usuário inativo.",
             ),
+            429: OpenApiResponse(description="Limite de tentativas excedido."),
         },
         auth=[],
         tags=["autenticacao"],
@@ -89,57 +104,115 @@ class RecoverPasswordView(APIView):
     """Recupera a senha com email"""
 
     permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password_recovery"
 
     @extend_schema(
         summary="Recupera senha",
-        description="Inicia o fluxo de recuperação de senha via email.",
+        description=(
+            "Inicia o fluxo de recuperação de senha via email. A resposta não "
+            "revela se o endereço está cadastrado."
+        ),
         request=EmailRequestSerializer,
         responses={
             200: OpenApiResponse(
                 response=DetailResponseSerializer,
-                description="Link de recuperação enviado ao email.",
+                description="Se houver uma conta ativa, enviaremos um link.",
             ),
             400: OpenApiResponse(
                 response=DetailResponseSerializer,
                 description="Email não informado.",
             ),
-            401: OpenApiResponse(
-                response=DetailResponseSerializer,
-                description="Usuário inativo.",
-            ),
-            404: OpenApiResponse(
-                response=DetailResponseSerializer,
-                description="Email não encontrado.",
-            ),
+            429: OpenApiResponse(description="Limite de tentativas excedido."),
         },
         auth=[],
         tags=["autenticacao"],
     )
     def post(self, request):
-        email = request.data.get("email", None)
-        if not email:
+        serializer = EmailRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"]
+        user = Usuario.objects.filter(email=email).first()
+        if user is not None and user.is_active:
+            trigger_password_reset_flow(user=user)
+
+        return Response(
+            {
+                "detail": (
+                    "Se houver uma conta ativa associada a este e-mail, enviaremos "
+                    "um link para redefinir a senha."
+                )
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class ResetPasswordView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    @extend_schema(
+        summary="Confirma a redefinição de senha",
+        description=(
+            "Valida um token de redefinição de uso único e define uma nova senha."
+        ),
+        request=PasswordResetConfirmSerializer,
+        responses={
+            200: DetailResponseSerializer,
+            400: DetailResponseSerializer,
+        },
+        auth=[],
+        tags=["autenticacao"],
+    )
+    def post(self, request):
+        serializer = PasswordResetConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        try:
+            user_id = int(force_str(urlsafe_base64_decode(data["uid"])))
+        except (TypeError, ValueError, OverflowError, UnicodeDecodeError):
+            user_id = None
+
+        user = (
+            Usuario.objects.filter(pk=user_id).first() if user_id is not None else None
+        )
+        if (
+            user is None
+            or not user.is_active
+            or not default_token_generator.check_token(user, data["token"])
+        ):
             return Response(
-                {"detail": "Por favor, forneça o email."},
+                {"detail": "Link inválido ou expirado."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        user = Usuario.objects.filter(email=email).first()
-        if not user:
+        try:
+            validate_password(data["senha"], user=user)
+        except DjangoValidationError as exc:
             return Response(
-                {"detail": "Não existe um usuário com o e-mail informado."},
-                status=status.HTTP_404_NOT_FOUND,
+                {"senha": exc.messages},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if not user.is_active:
-            return Response(
-                {
-                    "detail": "O usuário está inativo e não pode recuperar a senha.",
-                },
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
-        trigger_password_reset_flow(user=user)
-
+        user.set_password(data["senha"])
+        user.save(update_fields=["password"])
         return Response(
-            {"detail": "Link de recuperação enviado ao seu email."},
+            {"detail": "Senha redefinida com sucesso."},
             status=status.HTTP_200_OK,
         )
+
+
+class ActiveUserTokenRefreshSerializer(TokenRefreshSerializer):
+    def validate(self, attrs):
+        refresh = RefreshToken(attrs["refresh"])
+        user_id = refresh.get(api_settings.USER_ID_CLAIM)
+        user = Usuario.objects.filter(**{api_settings.USER_ID_FIELD: user_id}).first()
+        if user is None or not user.is_active:
+            raise AuthenticationFailed("Usuário inativo ou inexistente.")
+        return super().validate(attrs)
+
+
+class ActiveUserTokenRefreshView(TokenRefreshView):
+    serializer_class = ActiveUserTokenRefreshSerializer

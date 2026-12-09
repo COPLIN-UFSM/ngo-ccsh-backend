@@ -129,6 +129,10 @@ class Usuario(AbstractBaseUser, PermissionsMixin):
     EMAIL_FIELD = "email"
 
     @property
+    def is_active(self):
+        return self.ativo
+
+    @property
     def nome_pessoa(self) -> str:
         return self.pessoa.nome_pessoa
 

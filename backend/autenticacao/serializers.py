@@ -31,6 +31,20 @@ class EmailRequestSerializer(serializers.Serializer):
     )
 
 
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    """Campos aceitos para confirmar a redefinição de senha."""
+
+    uid = serializers.CharField()
+    token = serializers.CharField()
+    senha = serializers.CharField(write_only=True, trim_whitespace=False)
+    senha2 = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate(self, attrs):
+        if attrs["senha"] != attrs["senha2"]:
+            raise serializers.ValidationError({"senha2": "As senhas não são iguais."})
+        return attrs
+
+
 class DetailResponseSerializer(serializers.Serializer):
     """Mensagem textual retornada pelas respostas de autenticação."""
 

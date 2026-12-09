@@ -3,6 +3,7 @@ Script para testes locais com SQLite em memória, não persistente, sem alterar 
 """
 
 from .settings import *  # noqa: F403
+from .settings import REST_FRAMEWORK
 
 DATABASES = {
     "default": {
@@ -12,6 +13,14 @@ DATABASES = {
 }
 
 TEST_RUNNER = "ngo_ccsh.test_runner.CustomTestRunner"
+
+REST_FRAMEWORK = {
+    **REST_FRAMEWORK,
+    "DEFAULT_THROTTLE_RATES": {
+        "login": "1000/minute",
+        "password_recovery": "1000/minute",
+    },
+}
 
 # desativa configuração ativa apenas em produção
 FORCE_SCRIPT_NAME = None

@@ -1,17 +1,20 @@
+from unittest.mock import patch
+
+from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
+from django.core.cache import cache
 from django.urls import reverse
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
 from entidades.models import Cargo, Pessoa, PessoaSIE, Servidor
 from ngo_ccsh import settings
 from rest_framework import status
 from rest_framework.test import APITestCase
-from rest_framework_simplejwt.tokens import AccessToken
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from usuarios.models import Usuario
 
-from autenticacao.services import (
-    create_token_with_allow_password_change,
-    is_token_valid,
-    send_email_reset_password,
-)
+from autenticacao.services import send_email_reset_password
 
 
 class AuthenticationBaseTestCase(APITestCase):
@@ -120,6 +123,20 @@ class LoginViewTestCase(AuthenticationBaseTestCase):
         self.assertIn("refresh", response.data)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
+    def test_login_is_throttled(self):
+        cache.clear()
+        data = {"cpf": self.usuario_ativo.cpf, "senha": "incorrect"}
+        with patch.object(
+            ScopedRateThrottle,
+            "THROTTLE_RATES",
+            {"login": "1/minute", "password_recovery": "1/minute"},
+        ):
+            first = self.client.post(self.url, data=data)
+            second = self.client.post(self.url, data=data)
+
+        self.assertEqual(first.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(second.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
     def test_refresh_reuses_refresh_token_without_rotation(self):
         login = self.client.post(
             self.url,
@@ -146,6 +163,24 @@ class LoginViewTestCase(AuthenticationBaseTestCase):
         )
         self.assertEqual(reused.status_code, status.HTTP_200_OK, reused.data)
 
+    def test_inactive_user_cannot_use_previously_issued_tokens(self):
+        access = AccessToken.for_user(user=self.usuario_ativo)
+        refresh = RefreshToken.for_user(user=self.usuario_ativo)
+        self.usuario_ativo.ativo = False
+        self.usuario_ativo.save(update_fields=["ativo"])
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+        protected = self.client.get(reverse("usuarios:user_list"))
+        self.assertEqual(protected.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        self.client.credentials()
+        refreshed = self.client.post(
+            reverse("autenticacao:token_refresh"),
+            data={"refresh": str(refresh)},
+            format="json",
+        )
+        self.assertEqual(refreshed.status_code, status.HTTP_401_UNAUTHORIZED)
+
     def test_login_unauthorized_methods(self):
         response_get = self.client.get(self.url)
         response_patch = self.client.patch(self.url)
@@ -171,11 +206,40 @@ class RecoverPasswordViewTestCase(AuthenticationBaseTestCase):
         response = self.client.post(
             self.url, data={"email": self.usuario_ativo.email + "!"}
         )
-        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
 
     def test_recover_password_with_valid_email(self):
         response = self.client.post(self.url, data={"email": self.usuario_ativo.email})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_recovery_response_does_not_reveal_account_status(self):
+        unknown = self.client.post(self.url, data={"email": "unknown@example.com"})
+        inactive = self.client.post(
+            self.url, data={"email": self.usuario_inativo.email}
+        )
+        active = self.client.post(self.url, data={"email": self.usuario_ativo.email})
+
+        self.assertEqual(
+            [unknown.status_code, inactive.status_code, active.status_code],
+            [status.HTTP_200_OK] * 3,
+        )
+        self.assertEqual(unknown.data, inactive.data)
+        self.assertEqual(inactive.data, active.data)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_password_recovery_is_throttled(self):
+        cache.clear()
+        with patch.object(
+            ScopedRateThrottle,
+            "THROTTLE_RATES",
+            {"login": "1/minute", "password_recovery": "1/minute"},
+        ):
+            first = self.client.post(self.url, data={"email": "unknown@example.com"})
+            second = self.client.post(self.url, data={"email": "unknown@example.com"})
+
+        self.assertEqual(first.status_code, status.HTTP_200_OK)
+        self.assertEqual(second.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
 
 
 class AuthenticationSchemaTestCase(APITestCase):
@@ -212,28 +276,30 @@ class AuthenticationSchemaTestCase(APITestCase):
         password_request = schema["components"]["schemas"][
             password_request_schema["$ref"].rsplit("/", 1)[-1]
         ]
-        self.assertEqual(set(password_request["properties"]), {"senha", "senha2"})
+        self.assertEqual(
+            set(password_request["properties"]),
+            {"senha_atual", "senha", "senha2"},
+        )
 
-
-class TokensServiceTest(AuthenticationBaseTestCase):
-    def test_token_invalid(self):
-        self.assertFalse(is_token_valid("um token invalido"))
-
-    def test_token_valid(self):
-        token = AccessToken.for_user(user=self.usuario_ativo)
-        self.assertTrue(is_token_valid(token))
+        reset = schema["paths"]["/autenticacao/redefinir-senha/"]["post"]
+        reset_request_schema = reset["requestBody"]["content"]["application/json"][
+            "schema"
+        ]
+        reset_request = schema["components"]["schemas"][
+            reset_request_schema["$ref"].rsplit("/", 1)[-1]
+        ]
+        self.assertEqual(
+            set(reset_request["properties"]),
+            {"uid", "token", "senha", "senha2"},
+        )
+        self.assertNotIn("security", reset)
 
 
 class PasswordResetServiceTest(AuthenticationBaseTestCase):
-    def test_token_allows_alter_password_with_not_password(self):
-        token = create_token_with_allow_password_change(user=self.usuario_ativo)
-        self.assertTrue(token)
-        self.assertTrue(token["allow_password_change"])
-        self.assertTrue(is_token_valid(token))
-
     def test_send_email_reset_password_success(self):
-        token = "token-de-teste-123"
-        send_email_reset_password(self.usuario_ativo, token)
+        uid = urlsafe_base64_encode(force_bytes(self.usuario_ativo.pk))
+        token = default_token_generator.make_token(self.usuario_ativo)
+        send_email_reset_password(self.usuario_ativo, uid, token)
 
         self.assertEqual(len(mail.outbox), 1)
         email = mail.outbox[0]
@@ -244,3 +310,28 @@ class PasswordResetServiceTest(AuthenticationBaseTestCase):
         self.assertEqual(email.to, [self.usuario_ativo.email])
 
         self.assertIn(token, email.body)  # type: ignore
+        self.assertIn(f"uid={uid}", email.body)  # type: ignore
+
+    def test_reset_token_cannot_authenticate_other_endpoints_or_be_reused(self):
+        uid = urlsafe_base64_encode(force_bytes(self.usuario_ativo.pk))
+        token = default_token_generator.make_token(self.usuario_ativo)
+        reset_url = reverse("autenticacao:redefinir_senha")
+        payload = {
+            "uid": uid,
+            "token": token,
+            "senha": "NewDifferentStrongPass!53",
+            "senha2": "NewDifferentStrongPass!53",
+        }
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+        protected = self.client.get(reverse("usuarios:user_list"))
+        self.assertEqual(protected.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.client.credentials()
+
+        reset = self.client.post(reset_url, data=payload, format="json")
+        self.assertEqual(reset.status_code, status.HTTP_200_OK, reset.data)
+        self.usuario_ativo.refresh_from_db()
+        self.assertTrue(self.usuario_ativo.check_password("NewDifferentStrongPass!53"))
+
+        reused = self.client.post(reset_url, data=payload, format="json")
+        self.assertEqual(reused.status_code, status.HTTP_400_BAD_REQUEST)

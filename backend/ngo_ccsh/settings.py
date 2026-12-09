@@ -8,6 +8,7 @@ import json
 import os
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
@@ -66,6 +67,7 @@ USE_X_FORWARDED_HOST = True
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DEBUG", "False") == "True"
+API_DOCS_ENABLED = DEBUG
 
 LOGGING = {
     "version": 1,
@@ -155,6 +157,10 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "utils.pagination.PaginationWithSize",
     "DEFAULT_RENDERER_CLASSES": ["utils.renders.CustomJSONRenderer"],
     "PAGE_SIZE": 10,
+    "DEFAULT_THROTTLE_RATES": {
+        "login": "5/minute",
+        "password_recovery": "3/hour",
+    },
     "DEFAULT_FILTER_BACKENDS": [
         "django_filters.rest_framework.DjangoFilterBackend",
     ],
@@ -168,7 +174,7 @@ SIMPLE_JWT = {
     "SIGNING_KEY": os.getenv("JWT_SIGNING_KEY"),
 }
 
-CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOW_ALL_ORIGINS = False
 
 TEMPLATES = [
     {
@@ -266,3 +272,12 @@ APP_FULL_NAME = os.getenv("APP_FULL_NAME")
 APP_SHORT_NAME = os.getenv("APP_SHORT_NAME")
 
 FRONTEND_URL = os.getenv("FRONTEND_URL")
+if FRONTEND_URL:
+    frontend_origin = urlsplit(FRONTEND_URL)
+    if frontend_origin.scheme not in {"http", "https"} or not frontend_origin.netloc:
+        raise ImproperlyConfigured(
+            "FRONTEND_URL deve ser uma URL absoluta com esquema HTTP ou HTTPS."
+        )
+    CORS_ALLOWED_ORIGINS = [f"{frontend_origin.scheme}://{frontend_origin.netloc}"]
+else:
+    CORS_ALLOWED_ORIGINS = []

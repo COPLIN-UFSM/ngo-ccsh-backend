@@ -106,6 +106,9 @@ ruff check . --fix
 
 Crie uma cópia do arquivo [.env.example](.env.example) com o nome `.env`, e preencha os campos de maneira apropriada.
 
+O CORS permite apenas a origem derivada de `FRONTEND_URL` (esquema, host e porta; caminhos são ignorados). A documentação
+Swagger, ReDoc e schema fica disponível apenas com `DEBUG=True`, portanto não é publicada em produção.
+
 O `EMAIL_HOST_PASSWORD` deve ser obtido a partir do [painel de controle de segurança do Google](https://myaccount.google.com/u/0/apppasswords), criando uma 
 **senha de aplicativo** para o email.
 

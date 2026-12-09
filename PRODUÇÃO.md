@@ -43,6 +43,9 @@ seguintes variáveis no nível de repositório:
 * **SCRIPT_PREFIX:** subdiretório no servidor de produção onde o backend está hospedado (por exemplo, 
   `/ngo-ccsh-backend`).
 
+A origem CORS permitida é derivada de `FRONTEND_URL`; informe uma URL absoluta com esquema HTTP ou HTTPS. Com `DEBUG=False`,
+as rotas públicas de Swagger, ReDoc e schema não são registradas.
+
 > [!NOTE]
 > Confira [.env.example](.env.example) para exemplos de valores.
 

@@ -69,6 +69,11 @@ class UserDetailsSerializer(serializers.ModelSerializer):
 
 
 class ChangePasswordSerializer(serializers.Serializer):
+    senha_atual = serializers.CharField(
+        required=False,
+        write_only=True,
+        trim_whitespace=False,
+    )
     senha = serializers.CharField(
         required=True,
         error_messages={
@@ -92,7 +97,7 @@ class ChangePasswordSerializer(serializers.Serializer):
             raise serializers.ValidationError({"senha2": "As senhas não são iguais!"})
 
         try:
-            validate_password(attrs["senha"])
+            validate_password(attrs["senha"], user=self.context.get("user"))
         except DjangoValidationError as passwordWeak:
             raise serializers.ValidationError({"senha": passwordWeak.messages})
 

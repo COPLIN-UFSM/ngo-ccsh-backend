@@ -15,6 +15,7 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 
+from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import (
@@ -24,7 +25,6 @@ from drf_spectacular.views import (
 )
 
 urlpatterns = [
-    path("", SpectacularSwaggerView.as_view(url_name="schema"), name="index"),
     path(
         "api-auth/", include("rest_framework.urls")
     ),  # para fazer login na browsable API do DRF
@@ -33,8 +33,16 @@ urlpatterns = [
     path("despesas/", include("despesas.urls")),
     path("autenticacao/", include("autenticacao.urls")),
     path("entidades/", include("entidades.urls")),
-    # Documentação:
-    path("schema/", SpectacularAPIView.as_view(), name="schema"),
-    path("docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
-    path("redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
 ]
+
+if settings.API_DOCS_ENABLED:
+    urlpatterns += [
+        path("", SpectacularSwaggerView.as_view(url_name="schema"), name="index"),
+        path("schema/", SpectacularAPIView.as_view(), name="schema"),
+        path(
+            "docs/",
+            SpectacularSwaggerView.as_view(url_name="schema"),
+            name="swagger-ui",
+        ),
+        path("redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
+    ]

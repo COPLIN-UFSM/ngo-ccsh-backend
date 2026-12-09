@@ -2,6 +2,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.generics import GenericAPIView
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from utils import response
@@ -92,6 +93,7 @@ class UserListView(GenericAPIView):
 class UserDetailsView(APIView):
     """Retorna informações sobre um usuário em específico, dado seu ID"""
 
+    permission_classes = [IsAuthenticated]
     serializer_class = UserDetailsSerializer
 
     @extend_schema(
@@ -191,6 +193,11 @@ class UserDetailsView(APIView):
                     {"detail": "Apenas um administrador pode (des)ativar sua conta!"},
                     status=status.HTTP_403_FORBIDDEN,
                 )
+            elif "cpf" in changes:
+                return Response(
+                    {"detail": "Apenas um administrador pode alterar o CPF."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
         elif user.id == request.user.id and "is_superuser" in changes:
             return Response(
                 {
@@ -252,9 +259,14 @@ class UserDetailsView(APIView):
 
 
 class ChangePasswordView(APIView):
+    permission_classes = [IsAuthenticated]
+
     @extend_schema(
         summary="Altera senha",
-        description="Altera a senha de um usuário autenticado por ID.",
+        description=(
+            "Altera a senha por ID. A própria conta exige a senha atual; "
+            "administradores não precisam dela ao alterar a senha de outra conta."
+        ),
         request=ChangePasswordSerializer,
         parameters=[
             OpenApiParameter(
@@ -301,8 +313,24 @@ class ChangePasswordView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        serializer = ChangePasswordSerializer(data=request.data)
+        serializer = ChangePasswordSerializer(
+            data=request.data,
+            context={"user": user},
+        )
         serializer.is_valid(raise_exception=True)
+
+        if not changing_other:
+            current_password = serializer.validated_data.get("senha_atual")
+            if not current_password:
+                return Response(
+                    {"senha_atual": ["Informe a senha atual."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if not user.check_password(current_password):
+                return Response(
+                    {"detail": "Senha atual incorreta."},
+                    status=status.HTTP_401_UNAUTHORIZED,
+                )
 
         user.set_password(serializer.validated_data["senha"])
         user.save()
