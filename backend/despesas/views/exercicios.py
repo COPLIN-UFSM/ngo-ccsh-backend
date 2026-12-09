@@ -10,7 +10,15 @@ from entidades.models import Centro
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
+
+
+class IsSuperuser(BasePermission):
+    def has_permission(self, request, view):
+        return bool(
+            request.user and request.user.is_authenticated and request.user.is_superuser
+        )
 
 
 class PendenciasQuerySerializer(serializers.Serializer):
@@ -57,6 +65,12 @@ class ExercicioCentroViewSet(viewsets.GenericViewSet):
     queryset = ExercicioCentro.objects.select_related("centro", "transacao_fechamento")
     serializer_class = FecharExercicioSerializer
     http_method_names = ["get", "post"]
+
+    def get_permissions(self):
+        permissions = super().get_permissions()
+        if self.action in {"fechar", "reabrir"}:
+            permissions.append(IsSuperuser())
+        return permissions
 
     @action(detail=False, methods=["get"])
     def pendencias(self, request):

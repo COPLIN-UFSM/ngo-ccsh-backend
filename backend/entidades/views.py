@@ -1,6 +1,6 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import status, viewsets
-from rest_framework.exceptions import MethodNotAllowed
+from rest_framework.exceptions import MethodNotAllowed, PermissionDenied
 from rest_framework.filters import SearchFilter
 from rest_framework.response import Response
 from utils.filters import AliasOrderingFilter
@@ -183,6 +183,13 @@ class ServidorViewSet(viewsets.ModelViewSet):
     http_method_names = ["get"]
     filter_backends = (DjangoFilterBackend,)
     filterset_class = ServidorFilterSet
+
+    def filter_queryset(self, queryset):
+        if "cpf" in self.request.query_params and not self.request.user.is_superuser:
+            raise PermissionDenied(
+                "Apenas administradores podem buscar servidores por CPF."
+            )
+        return super().filter_queryset(queryset)
 
 
 class TelefoneViewSet(viewsets.ModelViewSet):

@@ -1061,6 +1061,8 @@ class TransactionApiTests(BaseRazao):
         self.assertIsNone(parcela.lista_id)
 
     def test_exercise_pending_close_and_reopen_endpoints(self):
+        self.usuario.is_superuser = True
+        self.usuario.save(update_fields=["is_superuser"])
         self.creditar(100)
         pending_url = reverse("despesas:exercicios-pendencias")
         query = {"centro": self.centro.pk, "ano_fiscal": 2026}
@@ -1104,3 +1106,18 @@ class TransactionApiTests(BaseRazao):
         self.assertEqual(reopened.data["operacao"], Transacao.Operacao.REABERTURA)
         response = self.api.get(pending_url, query)
         self.assertEqual(response.data["status"], "aberto")
+
+    def test_regular_user_cannot_close_or_reopen_exercise(self):
+        close = self.api.post(
+            reverse("despesas:exercicios-fechar"),
+            {},
+            format="json",
+        )
+        reopen = self.api.post(
+            reverse("despesas:exercicios-reabrir"),
+            {},
+            format="json",
+        )
+
+        self.assertEqual(close.status_code, 403)
+        self.assertEqual(reopen.status_code, 403)

@@ -174,7 +174,18 @@ class EmailPessoaSerializer(serializers.ModelSerializer):
         fields = ["id_email", "email", "ativo"]
 
 
-class PessoaSerializer(serializers.ModelSerializer):
+class SensitivePersonFieldsMixin:
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if not getattr(user, "is_superuser", False):
+            data.pop("cpf", None)
+            data.pop("rg", None)
+        return data
+
+
+class PessoaSerializer(SensitivePersonFieldsMixin, serializers.ModelSerializer):
     telefones = TelefonePessoaSerializer(
         many=True, source="telefone_set", required=False
     )
@@ -191,6 +202,19 @@ class PessoaSerializer(serializers.ModelSerializer):
             "emails",
         ]
         read_only_fields = ["id_pessoa_interna"]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if (
+            request is not None
+            and request.query_params.get("cpf")
+            and not getattr(user, "is_superuser", False)
+        ):
+            data.pop("emails", None)
+            data.pop("telefones", None)
+        return data
 
     def validate_cpf(self, value):
         try:
@@ -262,10 +286,10 @@ class PessoaSerializer(serializers.ModelSerializer):
 
 class PessoaField(serializers.PrimaryKeyRelatedField):
     def to_representation(self, data):
-        return PessoaSerializer(data).data
+        return PessoaSerializer(data, context=self.context).data
 
 
-class DiscenteSerializer(serializers.ModelSerializer):
+class DiscenteSerializer(SensitivePersonFieldsMixin, serializers.ModelSerializer):
     id_pessoa_interna = serializers.PrimaryKeyRelatedField(
         source="pessoa", read_only=True
     )
@@ -346,7 +370,7 @@ class DiscenteSerializer(serializers.ModelSerializer):
         return []
 
 
-class ServidorSerializer(serializers.ModelSerializer):
+class ServidorSerializer(SensitivePersonFieldsMixin, serializers.ModelSerializer):
     id_pessoa_interna = serializers.PrimaryKeyRelatedField(
         queryset=Pessoa.objects.all(), source="pessoa"
     )

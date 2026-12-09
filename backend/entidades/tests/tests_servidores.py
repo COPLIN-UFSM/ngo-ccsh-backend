@@ -51,6 +51,23 @@ class ServidorViewTestCase(BaseAuthenticatedUserTestCase):
         self.assertEqual("200000063", item["matricula"])
         self.assertEqual("Professor", item["cargo"])
 
+    def test_regular_user_does_not_receive_servidor_cpf_or_rg(self):
+        self.authentication(self.user_data_normal)
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        servidor = next(
+            item for item in response.data["data"] if item["matricula"] == "200000063"
+        )
+        self.assertNotIn("cpf", servidor)
+        self.assertNotIn("rg", servidor)
+
+    def test_regular_user_cannot_search_servers_by_cpf(self):
+        self.authentication(self.user_data_normal)
+        response = self.client.get(self.url, {"cpf": self.pessoa.cpf})
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
     def test_create_servidor(self):
         self.authentication(self.user_data_adm)
         response = self.client.post(self.url, data=self.servidor_data, format="json")

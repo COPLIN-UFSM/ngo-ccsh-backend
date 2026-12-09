@@ -53,6 +53,18 @@ class PessoaViewTestCase(BaseAuthenticatedUserTestCase):
             response.data["data"],
         )
 
+    def test_regular_user_does_not_receive_other_people_cpf_or_rg(self):
+        self.authentication(self.user_data_normal)
+        response = self.client.get(self.url, {"cpf": self.pessoa.cpf})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        pessoa = response.data["data"][0]
+        self.assertEqual(pessoa["nome_pessoa"], self.pessoa.nome_pessoa)
+        self.assertNotIn("cpf", pessoa)
+        self.assertNotIn("rg", pessoa)
+        self.assertNotIn("emails", pessoa)
+        self.assertNotIn("telefones", pessoa)
+
     def test_get_pessoa_by_exact_cpf(self):
         from entidades.models import Pessoa
 

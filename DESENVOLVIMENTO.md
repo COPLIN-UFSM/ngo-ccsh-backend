@@ -112,6 +112,19 @@ Swagger, ReDoc e schema fica disponível apenas com `DEBUG=True`, portanto não 
 O `EMAIL_HOST_PASSWORD` deve ser obtido a partir do [painel de controle de segurança do Google](https://myaccount.google.com/u/0/apppasswords), criando uma 
 **senha de aplicativo** para o email.
 
+## Perfis e permissões
+
+O perfil de administrador é identificado por `Usuario.is_superuser`. Administradores podem gerir contas de usuário,
+fechar ou reabrir exercícios fiscais e consultar CPF/RG de outras pessoas. Usuários padrão mantêm os fluxos existentes
+de entidades e despesas, mas não podem gerir outras contas nem fechar/reabrir exercícios; respostas da API omitem
+CPF/RG de outras pessoas. O CPF próprio continua sendo usado como identificador de login.
+
+A listagem de usuários e a busca de servidores por CPF são restritas a administradores. A busca de beneficiários por
+CPF continua disponível aos usuários padrão, mas retorna apenas o identificador interno e o nome da pessoa.
+
+O sistema usa esses dois perfis fixos por enquanto. Se forem necessários papéis adicionais, grupos Django poderão ser
+associados a permissões de negócio explícitas, em vez de configurar permissões por URL.
+
 ## Integração contínua
 
 O repositório usa dois workflows do GitHub Actions, em `.github/workflows/`:

@@ -76,6 +76,15 @@ class DiscenteViewTestCase(BaseAuthenticatedUserTestCase):
         self.assertEqual("202311173", item["matricula"])
         self.assertEqual("Leandro", item["nome_pessoa"])
 
+    def test_regular_user_does_not_receive_discente_cpf_or_rg(self):
+        self.authentication(self.user_data_normal)
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        item = response.data["data"][0]
+        self.assertNotIn("cpf", item)
+        self.assertNotIn("rg", item)
+
     def test_search_discentes_by_matricula(self):
         self.authentication(self.user_data_adm)
         EmailSIE.objects.create(

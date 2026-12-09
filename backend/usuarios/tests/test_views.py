@@ -128,6 +128,10 @@ class UserListViewTestCase(UserTestCase):
     def test_get_users_while_authenticated(self):
         self.authenticate(self.user_regular)
         response = self.client.get(self.url, format="json")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.authenticate(self.user_admin)
+        response = self.client.get(self.url, format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
     def test_user_list_filters_administrator_and_orders_by_name(self):
@@ -208,7 +212,7 @@ class UserDetailsViewTestCase(UserTestCase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     def test_get_user_details_with_user_not_found(self):
-        self.authenticate(user=self.user_regular)
+        self.authenticate(user=self.user_admin)
         response = self.client.get(self.url(999999))
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
@@ -217,7 +221,12 @@ class UserDetailsViewTestCase(UserTestCase):
             self.authenticate(user=auth_user)
             for query_user in [self.user_regular, self.user_admin]:
                 response = self.client.get(self.url(query_user.id))
-                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                expected = (
+                    status.HTTP_200_OK
+                    if auth_user.is_superuser or auth_user.id == query_user.id
+                    else status.HTTP_403_FORBIDDEN
+                )
+                self.assertEqual(response.status_code, expected)
 
     # PATCH
     def test_update_user_details_while_not_authenticated(self):

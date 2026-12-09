@@ -49,10 +49,16 @@ class UserListView(GenericAPIView):
         responses={
             200: OpenApiResponse(description="Lista de usuários retornada com sucesso"),
             401: OpenApiResponse(description="Usuário não autenticado"),
+            403: OpenApiResponse(
+                description="Apenas administradores podem listar usuários"
+            ),
         },
         tags=["usuários"],
     )
     def get(self, request):
+        if not request.user.is_superuser:
+            return response.not_admin_user()
+
         queryset = Usuario.objects.all().order_by("pessoa__id_pessoa_interna")
         if not request.query_params.get("ativo"):
             queryset = queryset.filter(ativo=True)
@@ -111,6 +117,9 @@ class UserDetailsView(APIView):
         ],
         responses={
             200: OpenApiResponse(description="Dados do usuário retornados com sucesso"),
+            403: OpenApiResponse(
+                description="Usuários comuns só podem consultar a própria conta"
+            ),
             404: OpenApiResponse(description="Usuário não encontrado"),
         },
         tags=["usuários"],
@@ -121,6 +130,12 @@ class UserDetailsView(APIView):
         """
 
         id_usuario = kwargs["id"]
+        if not request.user.is_superuser and id_usuario != request.user.id:
+            return Response(
+                {"detail": "Não é possível consultar os dados de outro usuário."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         try:
             user = Usuario.objects.get(id=id_usuario)
         except Usuario.DoesNotExist:

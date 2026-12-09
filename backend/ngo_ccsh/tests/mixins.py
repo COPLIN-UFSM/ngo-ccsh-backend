@@ -143,8 +143,8 @@ class BaseAuthenticatedUserTestCase(BaseServidorTestCase):
 
         # Common user credential dicts for tests
         cls.user_data_adm = {
-            "cpf": cls.usuario_ativo.cpf,
-            "senha": cls.usuario_ativo_raw_password,
+            "cpf": cls.superusuario.cpf,
+            "senha": cls.usuario_super_raw_password,
         }
         cls.user_data_normal = {
             "cpf": cls.usuario_outro.cpf,
