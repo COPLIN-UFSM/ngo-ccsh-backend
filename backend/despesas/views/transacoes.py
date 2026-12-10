@@ -9,7 +9,7 @@ from despesas.serializers import (
     TransacaoOperationSerializer,
     TransacaoReadSerializer,
 )
-from django.db.models import DecimalField, OuterRef, Subquery, Sum, Value
+from django.db.models import DecimalField, OuterRef, Prefetch, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import status, viewsets
@@ -31,7 +31,13 @@ montantes_por_transacao = (
 class TransacoesViewSet(viewsets.ModelViewSet):
     queryset = (
         Transacao.objects.select_related("usuario", "beneficiario", "corrige")
-        .prefetch_related("lancamentos", "documentos")
+        .prefetch_related(
+            Prefetch(
+                "lancamentos",
+                queryset=Lancamento.objects.select_related("tipo_movimento"),
+            ),
+            "documentos",
+        )
         .annotate(
             montante=Coalesce(
                 Subquery(montantes_por_transacao, output_field=decimal_field),

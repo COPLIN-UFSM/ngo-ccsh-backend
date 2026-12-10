@@ -257,6 +257,9 @@ class LancamentoSerializer(serializers.ModelSerializer):
     id_tipo_movimento = serializers.IntegerField(
         source="tipo_movimento_id", read_only=True
     )
+    codigo_tipo_movimento = serializers.CharField(
+        source="tipo_movimento.codigo", read_only=True
+    )
     tipo_movimento = serializers.CharField(source="tipo_movimento.nome", read_only=True)
     id_centro = serializers.IntegerField(source="centro_id", read_only=True)
     id_natureza = serializers.IntegerField(source="natureza_id", read_only=True)
@@ -278,6 +281,7 @@ class LancamentoSerializer(serializers.ModelSerializer):
             "id_lancamento",
             "id_centro",
             "id_tipo_movimento",
+            "codigo_tipo_movimento",
             "tipo_movimento",
             "ano_fiscal",
             "id_natureza",

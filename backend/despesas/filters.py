@@ -19,6 +19,7 @@ from .models import (
     Natureza,
     ParcelaBolsa,
     TipoDocumento,
+    TipoMovimento,
     Transacao,
     VinculoBolsa,
 )
@@ -176,6 +177,7 @@ class EmpenhoFilterSet(ActiveFilterSet):
 
 
 class TransacaoFilterSet(FilterSet):
+    pendente = BooleanFilter(method="filter_pendente")
     id_transacao = NumberFilter(field_name="id_transacao")
     id_transacao_min = NumberFilter(field_name="id_transacao", lookup_expr="gte")
     id_transacao_max = NumberFilter(field_name="id_transacao", lookup_expr="lte")
@@ -195,6 +197,20 @@ class TransacaoFilterSet(FilterSet):
     beneficiario = NumberFilter(field_name="beneficiario_id")
     centro = NumberFilter(method="filter_centro")
     ano_fiscal = NumberFilter(method="filter_ano_fiscal")
+
+    def filter_pendente(self, queryset, name, value):
+        if not value:
+            return queryset
+
+        pagamento_vigente = Lancamento.objects.filter(
+            transacao_id=OuterRef("pk"),
+            tipo_movimento__codigo=TipoMovimento.Codigo.PAGAMENTO,
+            estorna__isnull=True,
+        )
+        return queryset.filter(
+            estimada=True,
+            correcoes__isnull=True,
+        ).filter(Exists(pagamento_vigente))
 
     def filter_operacao(self, queryset, name, value):
         return _filter_text_choices(queryset, name, value)

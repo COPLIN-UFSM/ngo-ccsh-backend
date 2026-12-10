@@ -950,6 +950,95 @@ class TransactionApiTests(BaseRazao):
             Decimal("-90.00"),
         )
 
+    def test_correcting_fake_expense_updates_reinforcement_and_payment_lines(self):
+        self.creditar(500)
+        empenho, _ = services.obter_ou_criar_empenho_ficticio(
+            self.centro, self.bolsa2a, 2026
+        )
+        original = services.registrar_despesa(
+            empenho,
+            None,
+            self.bolsa2a,
+            25,
+            self.usuario,
+            estimada=True,
+        )
+        response = self.api.post(
+            f"/despesas/transacoes/{original.pk}/corrigir/",
+            {
+                "estimada": False,
+                "linhas": [
+                    {
+                        "tipo": "reforco_empenho",
+                        "centro": self.centro.pk,
+                        "ano_fiscal": 2026,
+                        "natureza": self.custeio.pk,
+                        "montante": "30.00",
+                        "empenho": empenho.pk,
+                    },
+                    {
+                        "tipo": "pagamento",
+                        "centro": self.centro.pk,
+                        "ano_fiscal": 2026,
+                        "natureza": self.custeio.pk,
+                        "montante": "-30.00",
+                        "empenho": empenho.pk,
+                        "finalidade": self.bolsa2a.pk,
+                    },
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertFalse(response.data["estimada"])
+        correction_lines = [
+            line
+            for line in response.data["lancamentos"]
+            if line["id_lancamento_estornado"] is None
+        ]
+        self.assertEqual(
+            [line["codigo_tipo_movimento"] for line in correction_lines],
+            ["reforco_empenho", "pagamento"],
+        )
+        self.assertEqual(
+            [line["montante"] for line in correction_lines],
+            ["30.00", "-30.00"],
+        )
+
+    def test_pending_filter_returns_only_latest_estimated_expenses(self):
+        empenho = self.novo_empenho("001", self.bolsa2a)
+        self.creditar(500)
+        services.reforcar_empenho(empenho, 500, self.usuario)
+        still_pending = services.registrar_despesa(
+            empenho, None, self.bolsa2a, 100, self.usuario, estimada=True
+        )
+        current_pending = services.corrigir_transacao(
+            still_pending, self.usuario, estimada=True
+        )
+        finalized = services.registrar_despesa(
+            empenho, None, self.bolsa2a, 50, self.usuario, estimada=True
+        )
+        services.corrigir_transacao(finalized, self.usuario, estimada=False)
+
+        response = self.api.get(
+            reverse("despesas:transacoes-list"),
+            {"pendente": "true"},
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        rows = response.data["data"]
+        self.assertEqual([row["id_transacao"] for row in rows], [current_pending.pk])
+        active_lines = [
+            line
+            for line in rows[0]["lancamentos"]
+            if line["id_lancamento_estornado"] is None
+        ]
+        self.assertEqual(
+            [line["codigo_tipo_movimento"] for line in active_lines],
+            ["pagamento"],
+        )
+
     def test_create_vinculo_generate_allocate_and_cancel_parcela(self):
         bolsista = self.bolsista()
         response = self.api.post(
