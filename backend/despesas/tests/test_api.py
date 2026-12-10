@@ -9,6 +9,8 @@ from rest_framework.test import APIClient
 
 from despesas import saldos, services
 from despesas.models import (
+    Empenho,
+    Lancamento,
     ListaSIAFI,
     ParcelaBolsa,
     Transacao,
@@ -778,8 +780,120 @@ class TransactionApiTests(BaseRazao):
         )
 
         self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(len(response.data["lancamentos"]), 1)
         self.assertEqual(response.data["lancamentos"][0]["tipo_movimento"], "Pagamento")
         self.assertIsNone(response.data["lancamentos"][0]["id_unidade"])
+
+    def test_create_fake_expense_reinforces_and_reuses_empenho_atomically(self):
+        self.creditar(100)
+        url = reverse("despesas:transacoes-list")
+        payload = {
+            "operacao": "despesa",
+            "usar_empenho_ficticio": True,
+            "id_centro": self.centro.pk,
+            "ano_fiscal": 2026,
+            "id_finalidade": self.bolsa2a.pk,
+            "montante": "25.00",
+        }
+
+        first = self.api.post(url, payload, format="json")
+        second = self.api.post(url, payload, format="json")
+
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(second.status_code, 201, second.data)
+        self.assertEqual(len(first.data["lancamentos"]), 2)
+        self.assertEqual(
+            [row["tipo_movimento"] for row in first.data["lancamentos"]],
+            ["Reforço", "Pagamento"],
+        )
+        self.assertEqual(
+            [row["montante"] for row in first.data["lancamentos"]],
+            ["25.00", "-25.00"],
+        )
+        empenho_id = first.data["lancamentos"][0]["id_empenho"]
+        self.assertEqual(second.data["lancamentos"][0]["id_empenho"], empenho_id)
+        self.assertEqual(
+            Empenho.objects.filter(
+                centro=self.centro,
+                finalidade=self.bolsa2a,
+                ano_fiscal=2026,
+                is_ficticio=True,
+            ).count(),
+            1,
+        )
+        self.assertEqual(Empenho.objects.get(pk=empenho_id).saldo, Decimal("0.00"))
+
+    def test_expense_for_existing_fake_empenho_reinforces_without_prior_balance(self):
+        empenho, _ = services.obter_ou_criar_empenho_ficticio(
+            self.centro, self.bolsa2a, 2026
+        )
+        self.creditar(100)
+        self.assertEqual(empenho.saldo, Decimal("0.00"))
+
+        response = self.api.post(
+            reverse("despesas:transacoes-list"),
+            {
+                "operacao": "despesa",
+                "id_empenho": empenho.pk,
+                "id_finalidade": self.bolsa2a.pk,
+                "montante": "25.00",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(
+            [row["tipo_movimento"] for row in response.data["lancamentos"]],
+            ["Reforço", "Pagamento"],
+        )
+        self.assertEqual(
+            [row["montante"] for row in response.data["lancamentos"]],
+            ["25.00", "-25.00"],
+        )
+        self.assertEqual(empenho.saldo, Decimal("0.00"))
+
+    def test_fake_expense_with_insufficient_funds_rolls_back_fake_empenho(self):
+        self.creditar(10)
+        transaction_count = Transacao.objects.count()
+        lancamento_count = Lancamento.objects.count()
+        response = self.api.post(
+            reverse("despesas:transacoes-list"),
+            {
+                "operacao": "despesa",
+                "usar_empenho_ficticio": True,
+                "id_centro": self.centro.pk,
+                "ano_fiscal": 2026,
+                "id_finalidade": self.bolsa2a.pk,
+                "montante": "11.00",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertFalse(Empenho.objects.filter(is_ficticio=True).exists())
+        self.assertEqual(Transacao.objects.count(), transaction_count)
+        self.assertEqual(Lancamento.objects.count(), lancamento_count)
+
+    def test_valid_expense_rejects_amount_over_empenho_balance(self):
+        empenho = self.novo_empenho("001", self.bolsa2a)
+        self.creditar(100)
+        services.reforcar_empenho(empenho, 10, self.usuario)
+        transaction_count = Transacao.objects.count()
+
+        response = self.api.post(
+            reverse("despesas:transacoes-list"),
+            {
+                "operacao": "despesa",
+                "id_empenho": empenho.pk,
+                "id_finalidade": self.bolsa2a.pk,
+                "montante": "11.00",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(Transacao.objects.count(), transaction_count)
+        self.assertEqual(empenho.saldo, Decimal("10.00"))
 
     def test_create_empenho_annulment(self):
         empenho = self.novo_empenho("001", self.bolsa2a)

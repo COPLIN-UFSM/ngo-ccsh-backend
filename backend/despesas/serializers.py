@@ -493,6 +493,7 @@ class TransacaoOperationSerializer(serializers.Serializer):
         allow_null=True,
         source="beneficiario",
     )
+    usar_empenho_ficticio = serializers.BooleanField(required=False, default=False)
 
     montante = serializers.DecimalField(max_digits=15, decimal_places=2, required=False)
     extraordinario = serializers.BooleanField(required=False, default=False)
@@ -502,6 +503,12 @@ class TransacaoOperationSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         operacao = attrs["operacao"]
+        usar_empenho_ficticio = attrs["usar_empenho_ficticio"]
+        if usar_empenho_ficticio and operacao != Transacao.Operacao.DESPESA:
+            raise serializers.ValidationError(
+                {"usar_empenho_ficticio": "Este campo só pode ser usado em despesas."}
+            )
+
         required_by_operation = {
             Transacao.Operacao.CREDITO: (
                 "centro",
@@ -532,6 +539,13 @@ class TransacaoOperationSerializer(serializers.Serializer):
             ),
             Transacao.Operacao.ANULACAO: ("empenho", "montante"),
         }
+        if operacao == Transacao.Operacao.DESPESA and usar_empenho_ficticio:
+            required_by_operation[operacao] = (
+                "centro",
+                "ano_fiscal",
+                "finalidade",
+                "montante",
+            )
         missing = [
             field for field in required_by_operation[operacao] if field not in attrs
         ]
@@ -540,6 +554,15 @@ class TransacaoOperationSerializer(serializers.Serializer):
                 {
                     field: "Este campo é obrigatório para esta operação."
                     for field in missing
+                }
+            )
+        if usar_empenho_ficticio and "empenho" in attrs:
+            raise serializers.ValidationError(
+                {
+                    "id_empenho": (
+                        "Não informe um empenho ao solicitar a criação de um "
+                        "empenho fictício."
+                    )
                 }
             )
         return attrs
@@ -595,6 +618,18 @@ class TransacaoOperationSerializer(serializers.Serializer):
                     validated_data["empenho"], validated_data["montante"], **kwargs
                 )
             if operation == Transacao.Operacao.DESPESA:
+                if validated_data["usar_empenho_ficticio"]:
+                    return services.registrar_despesa_com_empenho_ficticio(
+                        validated_data["centro"],
+                        validated_data["ano_fiscal"],
+                        validated_data["finalidade"],
+                        validated_data["montante"],
+                        unidade=validated_data.get("unidade"),
+                        beneficiario=validated_data.get("beneficiario"),
+                        documentos=documents,
+                        estimada=validated_data["estimada"],
+                        **kwargs,
+                    )
                 return services.registrar_despesa(
                     validated_data["empenho"],
                     validated_data.get("unidade"),

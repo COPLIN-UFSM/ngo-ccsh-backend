@@ -569,26 +569,73 @@ def registrar_despesa(
     obrigatórios (diárias antes das notas fiscais, por exemplo); a correção posterior
     troca o valor e marca como definitiva.
     """
-    linha = LinhaSpec(
-        Codigo.PAGAMENTO,
-        empenho.centro,
-        empenho.ano_fiscal,
-        empenho.natureza,
-        -_positivo(montante),
-        empenho=empenho,
-        unidade=unidade,
-        finalidade=finalidade,
+    valor = _positivo(montante)
+    linhas = []
+    if empenho.is_ficticio:
+        linhas.append(
+            LinhaSpec(
+                Codigo.REFORCO_EMPENHO,
+                empenho.centro,
+                empenho.ano_fiscal,
+                empenho.natureza,
+                valor,
+                empenho=empenho,
+            )
+        )
+    linhas.append(
+        LinhaSpec(
+            Codigo.PAGAMENTO,
+            empenho.centro,
+            empenho.ano_fiscal,
+            empenho.natureza,
+            -valor,
+            empenho=empenho,
+            unidade=unidade,
+            finalidade=finalidade,
+        )
     )
     docs = _validar_documentos(finalidade, documentos, exigir_obrigatorios=not estimada)
     return _gravar(
         operacao=Operacao.DESPESA,
         usuario=usuario,
-        linhas=[linha],
+        linhas=linhas,
         data=data,
         justificativa=justificativa,
         estimada=estimada,
         beneficiario=beneficiario,
         documentos=docs,
+    )
+
+
+@transaction.atomic
+def registrar_despesa_com_empenho_ficticio(
+    centro: Centro,
+    ano_fiscal: int,
+    finalidade: Finalidade,
+    montante,
+    usuario,
+    *,
+    unidade: Unidade | None = None,
+    beneficiario: Pessoa | None = None,
+    documentos: Sequence[tuple[TipoDocumento, str]] = (),
+    estimada: bool = False,
+    data=None,
+    justificativa: str = "",
+) -> Transacao:
+    """Cria ou reutiliza o empenho fictício e registra sua despesa atomicamente."""
+    _travar_centros((centro.pk,))
+    empenho, _ = obter_ou_criar_empenho_ficticio(centro, finalidade, ano_fiscal)
+    return registrar_despesa(
+        empenho,
+        unidade,
+        finalidade,
+        montante,
+        usuario,
+        beneficiario=beneficiario,
+        documentos=documentos,
+        estimada=estimada,
+        data=data,
+        justificativa=justificativa,
     )
 
 
