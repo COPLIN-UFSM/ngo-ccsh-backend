@@ -38,9 +38,11 @@ def get_database_parameter(key):
     :param key: nome do parâmetro a ser recuperado, seja por linha de comando ou do arquivo database_credentials.json
     """
 
-    # se estiver usando o arquivo de settings test ou dev, que usam banco de dados local sqlite, não precisa coletar
-    # os parâmetros nem da linha de comando, nem do arquivo de configuração
-    if "test" in SETTINGS_MODULE.lower() or "dev" in SETTINGS_MODULE.lower():
+    # Test, development, and staging settings use SQLite instead of the production database.
+    if any(
+        settings_name in SETTINGS_MODULE.lower()
+        for settings_name in ("test", "dev", "staging")
+    ):
         return None
 
     # parâmetro pela CLI
@@ -102,9 +104,9 @@ LOGGING = {
     },
 }
 
-# Prefixo da URL sob o qual a aplicação é servida (ex.: atrás do nginx em /ngo-ccsh-backend).
+# Prefixo da URL sob o qual a aplicação é servida (ex.: atrás do nginx em /api/ngo-ccsh).
 # Vazio significa sem prefixo.
-SCRIPT_PREFIX = os.getenv("SCRIPT_PREFIX", "/ngo-ccsh-backend").rstrip("/")
+SCRIPT_PREFIX = os.getenv("SCRIPT_PREFIX", "").rstrip("/")
 FORCE_SCRIPT_NAME = SCRIPT_PREFIX or None
 
 ALLOWED_HOSTS = ["proplan.ufsm.br", "localhost", "127.0.0.1"]

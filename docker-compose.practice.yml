@@ -1,0 +1,22 @@
+name: ngo-ccsh-staging
+
+services:
+  staging:
+    build: .
+    container_name: ngo-ccsh-backend-staging
+    ports:
+      - "127.0.0.1:8003:8000"
+    env_file:
+      - .env.staging
+    environment:
+      DJANGO_SETTINGS_MODULE: ngo_ccsh.staging_settings
+    volumes:
+      - staging_data:/data
+      - staging_static:/home/backend/staticfiles
+    restart: always
+
+volumes:
+  staging_data:
+    name: ngo-ccsh-staging-data
+  staging_static:
+    name: ngo-ccsh-staging-static

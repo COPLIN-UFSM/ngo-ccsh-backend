@@ -127,12 +127,15 @@ associados a permissões de negócio explícitas, em vez de configurar permissõ
 
 ## Integração contínua
 
-O repositório usa dois workflows do GitHub Actions, em `.github/workflows/`:
+O repositório usa três workflows do GitHub Actions, em `.github/workflows/`:
 
 * **lint.yml**: roda em todo pull request para a `main` e em cada push na `main`. Verifica formatação (`black --check`),
   estilo (`ruff`) e qualidade de código (`pylint`). Se alguma checagem falhar, o PR fica bloqueado até ser corrigido.
-* **ci_cd.yml**: roda a cada push na `main`. Primeiro constrói a imagem Docker e roda os testes 
-  (`python manage.py test`) com `ngo_ccsh.test_settings`; se os testes passarem, faz o deploy no servidor.
+* **ci_cd.yml**: roda em pushes para `main` e `dev`. Constrói a imagem Docker e roda os testes
+  (`python manage.py test`) com `ngo_ccsh.test_settings`; se os testes passarem, `main` atualiza os backends de produção
+  e de homologação, cada um com configuração, container e banco isolados.
+* **reset_staging_database.yml**: workflow manual da branch `main` para recriar o banco SQLite de homologação com os 
+  CSVs do seed. Não há reset automático; a execução exige confirmação.
 
 ## Gerar diagramas do banco de dados
 

@@ -2,9 +2,12 @@ name: CI/CD
 
 on:
   push:
-    branches:
-      - main
-      - dev
+    branches: [dev, main]
+  workflow_dispatch:
+
+concurrency:
+  group: ngo-ccsh-backend-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   test:
@@ -17,7 +20,7 @@ jobs:
       - name: Constrói imagem do docker
         run: docker build -t ngo-ccsh-backend .
 
-      - name: Criar arquivo .env para os testes
+      - name: Cria arquivo .env para os testes
         run: cp .env.example .env
 
       - name: Executa testes dentro do container do docker
@@ -33,46 +36,97 @@ jobs:
         run: rm -f .env
 
   deploy:
+    name: Deploy (${{ matrix.environment }})
     if: github.ref == 'refs/heads/main'
     needs: test
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        environment: [production, staging]
     runs-on: [self-hosted, Linux, X64]
+    environment:
+      name: ${{ matrix.environment }}
 
     steps:
-      - name: Configura variáveis de ambiente
+      - name: Configura e faz deploy no ambiente selecionado
         env:
-          DB_HOST: ${{ secrets.DB_HOST }}
-          DB_DATABASE: ${{ secrets.DB_DATABASE }}
-          DB_SCHEMA: ${{ secrets.DB_SCHEMA }}
-          DB_PORT: ${{ secrets.DB_PORT }}
-          DB_USERNAME: ${{ secrets.DB_USERNAME }}
-          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
-          DEPLOY_SERVER_REPO_PATH: ${{ secrets.DEPLOY_SERVER_REPO_PATH }}
+          DEPLOY_ENVIRONMENT: ${{ matrix.environment }}
+          SERVER_REPO_PATH: ${{ secrets.SERVER_REPO_PATH }}
+          DB_HOST: ${{ matrix.environment == 'production' && secrets.DB_HOST || '' }}
+          DB_DATABASE: ${{ matrix.environment == 'production' && secrets.DB_DATABASE || '' }}
+          DB_SCHEMA: ${{ matrix.environment == 'production' && secrets.DB_SCHEMA || '' }}
+          DB_PORT: ${{ matrix.environment == 'production' && secrets.DB_PORT || '' }}
+          DB_USERNAME: ${{ matrix.environment == 'production' && secrets.DB_USERNAME || '' }}
+          DB_PASSWORD: ${{ matrix.environment == 'production' && secrets.DB_PASSWORD || '' }}
           DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
           JWT_SIGNING_KEY: ${{ secrets.JWT_SIGNING_KEY }}
-          EMAIL_HOST_PASSWORD: ${{ secrets.EMAIL_HOST_PASSWORD }}
-          EMAIL_HOST_USER: ${{ vars.EMAIL_HOST_USER }}
-          DEFAULT_FROM_EMAIL: ${{ vars.DEFAULT_FROM_EMAIL }}
+          EMAIL_HOST_PASSWORD: ${{ matrix.environment == 'production' && secrets.EMAIL_HOST_PASSWORD || '' }}
+          EMAIL_HOST: ${{ matrix.environment == 'production' && vars.EMAIL_HOST || '' }}
+          EMAIL_HOST_USER: ${{ matrix.environment == 'production' && vars.EMAIL_HOST_USER || '' }}
+          DEFAULT_FROM_EMAIL: ${{ matrix.environment == 'production' && vars.DEFAULT_FROM_EMAIL || '' }}
           APP_FULL_NAME: ${{ vars.APP_FULL_NAME }}
           APP_SHORT_NAME: ${{ vars.APP_SHORT_NAME }}
           FRONTEND_URL: ${{ vars.FRONTEND_URL }}
           SCRIPT_PREFIX: ${{ vars.SCRIPT_PREFIX }}
+          DJANGO_SUPERUSER_CPF: ${{ matrix.environment == 'staging' && secrets.STAGING_ADMIN_CPF || '' }}
+          DJANGO_SUPERUSER_EMAIL: ${{ matrix.environment == 'staging' && secrets.STAGING_ADMIN_EMAIL || '' }}
+          DJANGO_SUPERUSER_PASSWORD: ${{ matrix.environment == 'staging' && secrets.STAGING_ADMIN_PASSWORD || '' }}
 
         run: |
-          if [ -z "$DEPLOY_SERVER_REPO_PATH" ]; then
-            echo "Configure segredos e variáveis no repositório do GitHub deste projeto. Confira o arquivo PRODUÇÃO.md"
+          set -euo pipefail
+
+          case "$DEPLOY_ENVIRONMENT" in
+            production)
+              if [ -z "$DB_HOST" ] || [ -z "$DB_DATABASE" ] || [ -z "$DB_SCHEMA" ] \
+                || [ -z "$DB_PORT" ] || [ -z "$DB_USERNAME" ] || [ -z "$DB_PASSWORD" ] \
+                || [ -z "$DJANGO_SECRET_KEY" ] || [ -z "$JWT_SIGNING_KEY" ] \
+                || [ -z "$EMAIL_HOST" ] || [ -z "$EMAIL_HOST_PASSWORD" ] || [ -z "$EMAIL_HOST_USER" ] \
+                || [ -z "$DEFAULT_FROM_EMAIL" ] || [ -z "$APP_FULL_NAME" ] \
+                || [ -z "$APP_SHORT_NAME" ] || [ -z "$FRONTEND_URL" ] \
+                || [ -z "$SCRIPT_PREFIX" ]; then
+                echo "Faltando segredos ou variáveis de ambiente do GitHub! Confira PRODUÇÃO.md para mais instruções"
+                exit 1
+              fi
+              ;;
+            staging)
+              if [ -z "$DJANGO_SECRET_KEY" ] || [ -z "$JWT_SIGNING_KEY" ] \
+                || [ -z "$DJANGO_SUPERUSER_CPF" ] || [ -z "$DJANGO_SUPERUSER_EMAIL" ] \
+                || [ -z "$DJANGO_SUPERUSER_PASSWORD" ] || [ -z "$APP_FULL_NAME" ] \
+                || [ -z "$APP_SHORT_NAME" ] || [ -z "$FRONTEND_URL" ] \
+                || [ -z "$SCRIPT_PREFIX" ]; then
+                echo "Faltando segredos ou variáveis de ambiente do GitHub! Confira PRODUÇÃO.md para mais instruções"
+                exit 1
+              fi
+              ;;
+            *)
+              echo "Ambiente de deploy não suportado: $DEPLOY_ENVIRONMENT"
+              exit 1
+              ;;
+          esac
+
+          if [ -z "$SERVER_REPO_PATH" ]; then
+            echo "Faltando configurar SERVER_REPO_PATH nos segredos do ambiente do GitHub!"
             exit 1
           fi
-          
-          cd "$DEPLOY_SERVER_REPO_PATH"
-          
+
+          if [ ! -d "$SERVER_REPO_PATH/.git" ]; then
+            echo "SERVER_REPO_PATH deve apontar para um repositório git válido!"
+            exit 1
+          fi
+
+          cd "$SERVER_REPO_PATH"
+          git pull --ff-only origin main
           umask 077
-          
-          cat <<EOF > .env
+
+          if [ "$DEPLOY_ENVIRONMENT" = "production" ]; then
+            cat <<EOF > .env
           DEBUG=False
           APP_FULL_NAME=$APP_FULL_NAME
           APP_SHORT_NAME=$APP_SHORT_NAME
           FRONTEND_URL=$FRONTEND_URL
           SCRIPT_PREFIX=$SCRIPT_PREFIX
+          EMAIL_HOST=$EMAIL_HOST
           EMAIL_HOST_USER=$EMAIL_HOST_USER
           EMAIL_HOST_PASSWORD=$EMAIL_HOST_PASSWORD
           DEFAULT_FROM_EMAIL=$DEFAULT_FROM_EMAIL
@@ -85,23 +139,35 @@ jobs:
           DB_DATABASE=$DB_DATABASE
           DB_SCHEMA=$DB_SCHEMA
           EOF
-          
-          chmod 600 .env
-      - name: Faz deploy do servidor de produção
-        env:
-          DEPLOY_SERVER_REPO_PATH: ${{ secrets.DEPLOY_SERVER_REPO_PATH }}
-        run: |
-          if [ -z "$DEPLOY_SERVER_REPO_PATH" ]; then
-            echo "Adicione um segredo de repositório de nome DEPLOY_SERVER_REPO_PATH a este repositório"
-            exit 1
+            chmod 600 .env
+
+            docker compose build
+            docker compose run --rm production python manage.py migrate
+            docker compose run --rm production python manage.py collectstatic --noinput
+            docker compose up -d
+          else
+            cat <<EOF > .env.staging
+          DEBUG=False
+          APP_FULL_NAME=$APP_FULL_NAME
+          APP_SHORT_NAME=$APP_SHORT_NAME
+          FRONTEND_URL=$FRONTEND_URL
+          SCRIPT_PREFIX=$SCRIPT_PREFIX
+          DJANGO_SECRET_KEY=$DJANGO_SECRET_KEY
+          JWT_SIGNING_KEY=$JWT_SIGNING_KEY
+          EOF
+            chmod 600 .env.staging
+
+            docker compose --env-file .env.staging -f docker-compose.practice.yml build staging
+            docker compose --env-file .env.staging -f docker-compose.practice.yml stop staging
+            docker compose --env-file .env.staging -f docker-compose.practice.yml run \
+              --rm --no-deps staging python manage.py collectstatic --clear --noinput
+            docker compose --env-file .env.staging -f docker-compose.practice.yml run \
+              --rm --no-deps \
+              -e DJANGO_SUPERUSER_CPF \
+              -e DJANGO_SUPERUSER_EMAIL \
+              -e DJANGO_SUPERUSER_PASSWORD \
+              staging python manage.py initialize_staging_database
+            docker compose --env-file .env.staging -f docker-compose.practice.yml up --detach staging
+            docker compose --env-file .env.staging -f docker-compose.practice.yml \
+              exec -T staging python manage.py check
           fi
-          
-          cd "$DEPLOY_SERVER_REPO_PATH"
-          git pull origin main
-          
-          docker compose build
-          
-          docker compose run --rm web python manage.py migrate
-          docker compose run --rm web python manage.py collectstatic --noinput
-          
-          docker compose up -d

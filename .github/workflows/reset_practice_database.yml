@@ -1,0 +1,63 @@
+name: Reset Staging Database
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_reset:
+        description: Reconfigura todos os dados de homologação
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ngo-ccsh-backend-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  reset:
+    if: github.ref == 'refs/heads/main' && inputs.confirm_reset == true
+    runs-on: [self-hosted, Linux, X64]
+    environment: staging
+
+    steps:
+      - name: Reseta banco de dados de homologação
+        env:
+          SERVER_REPO_PATH: ${{ secrets.SERVER_REPO_PATH }}
+          DJANGO_SUPERUSER_CPF: ${{ secrets.STAGING_ADMIN_CPF }}
+          DJANGO_SUPERUSER_EMAIL: ${{ secrets.STAGING_ADMIN_EMAIL }}
+          DJANGO_SUPERUSER_PASSWORD: ${{ secrets.STAGING_ADMIN_PASSWORD }}
+
+        run: |
+          set -euo pipefail
+
+          if [ -z "$SERVER_REPO_PATH" ] \
+            || [ -z "$DJANGO_SUPERUSER_CPF" ] \
+            || [ -z "$DJANGO_SUPERUSER_EMAIL" ] \
+            || [ -z "$DJANGO_SUPERUSER_PASSWORD" ]; then
+            echo "Faltando segredos ou variáveis de ambiente do GitHub! Confira PRODUÇÃO.md para mais instruções"
+            exit 1
+          fi
+
+          cd "$SERVER_REPO_PATH"
+          if [ ! -d .git ] || [ ! -f .env.staging ]; then
+            echo "SERVER_REPO_PATH deve apontar para um repositório git válido e .env.staging deve existir!"
+            exit 1
+          fi
+          git pull --ff-only origin main
+
+          docker compose --env-file .env.staging -f docker-compose.practice.yml build staging
+          docker compose --env-file .env.staging -f docker-compose.practice.yml stop staging
+          docker compose --env-file .env.staging -f docker-compose.practice.yml run \
+            --rm --no-deps staging python manage.py collectstatic --clear --noinput
+          docker compose --env-file .env.staging -f docker-compose.practice.yml run \
+            --rm --no-deps \
+            -e DJANGO_SUPERUSER_CPF \
+            -e DJANGO_SUPERUSER_EMAIL \
+            -e DJANGO_SUPERUSER_PASSWORD \
+            staging python manage.py reset_staging_database --confirm
+          docker compose --env-file .env.staging -f docker-compose.practice.yml \
+            up --detach staging
+          docker compose --env-file .env.staging -f docker-compose.practice.yml \
+            exec -T staging python manage.py check

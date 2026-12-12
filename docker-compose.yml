@@ -1,9 +1,9 @@
 services:
-  web:
+  production:
     build: .
-    container_name: ngo-ccsh-backend
+    container_name: ngo-ccsh-backend-production
     ports:
       - "8001:8000"  # 8001 no host, 8000 no container
     env_file:
       - .env
-    restart: unless-stopped
+    restart: always
